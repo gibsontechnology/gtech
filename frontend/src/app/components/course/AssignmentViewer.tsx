@@ -4,6 +4,7 @@ import { FileText, Clock, CheckCircle2, AlertCircle } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
 import { api } from '../../utils/api';
+import { AssignmentAttachments, type AssignmentSubmission, type RubricCriterion } from './AssignmentAttachments';
 
 interface Assessment {
   id: string;
@@ -16,14 +17,7 @@ interface Assessment {
   passing_score?: number;
   time_limit_minutes?: number;
   order_index: number;
-}
-
-interface AssignmentSubmission {
-  submission_text: string;
-  submitted_at: string;
-  status: 'submitted' | 'passed' | 'failed';
-  feedback?: string;
-  score_percent?: number;
+  rubric?: RubricCriterion[];
 }
 
 export function AssignmentViewer({
@@ -35,24 +29,46 @@ export function AssignmentViewer({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [submission, setSubmission] = useState<AssignmentSubmission | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [loadingSubmission, setLoadingSubmission] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadCount, setLoadCount] = useState(0);
 
   useEffect(() => {
+    let active = true;
+    setLoadingSubmission(true);
+    setLoadFailed(false);
     api.get<AssignmentSubmission | null>(`/courses/assessments/${assessment.id}/submissions/me`)
-      .then(setSubmission)
-      .catch(() => {});
-  }, [assessment.id]);
+      .then((saved) => { if (active) setSubmission(saved); })
+      .catch(() => { if (active) setLoadFailed(true); })
+      .finally(() => { if (active) setLoadingSubmission(false); });
+    return () => { active = false; };
+  }, [assessment.id, loadCount]);
 
   const handleSubmit = async () => {
-    if (!content.trim()) {
-      setError('Please write your submission');
+    if (!content.trim() && !files.length) {
+      setError('Add a written response or an attachment.');
       return;
     }
     setLoading(true);
     setError('');
     try {
-      const saved = await api.post<AssignmentSubmission>(`/courses/assessments/${assessment.id}/submissions`, { submission: content });
+      const path = `/courses/assessments/${assessment.id}/submissions`;
+      let saved: AssignmentSubmission;
+      if (files.length) {
+        const body = new FormData();
+        body.append('submission', content);
+        if (submission) body.append('expected_revision', String(submission.revision));
+        for (const file of files) body.append('attachments', file);
+        saved = await api.postForm<AssignmentSubmission>(path, body);
+      } else {
+        saved = await api.post<AssignmentSubmission>(path, { submission: content, expected_revision: submission?.revision });
+      }
       setSubmission(saved);
       setContent('');
+      setFiles([]);
+      setEditing(false);
     } catch (err: any) {
       setError(err.message || 'Submission failed');
     } finally {
@@ -61,6 +77,7 @@ export function AssignmentViewer({
   };
 
   const isProject = assessment.assessment_type === 'project';
+  const rubric = (editing ? assessment.rubric : submission?.rubric ?? assessment.rubric) ?? [];
 
   return (
     <motion.div
@@ -115,7 +132,23 @@ export function AssignmentViewer({
       )}
 
       {/* Submission Status */}
-      {submission ? (
+      {rubric.length > 0 && <section className="rounded-lg border p-4">
+        <h3 className="mb-2 font-semibold">Grading rubric</h3>
+        <ul className="space-y-2">
+          {rubric.map((criterion, index) => <li key={index} className="text-sm">
+            <strong>{criterion.title}</strong> · {!editing && submission?.criterion_scores
+              ? `${submission.criterion_scores[index]} / ${criterion.max_points}`
+              : criterion.max_points} points
+            {criterion.description && <p className="text-black/60">{criterion.description}</p>}
+          </li>)}
+        </ul>
+      </section>}
+      {loadingSubmission ? <p role="status">Loading submission…</p>
+        : loadFailed ? <div className="space-y-2">
+          <p role="alert">Unable to load your submission.</p>
+          <Button variant="outline" onClick={() => setLoadCount((count) => count + 1)}>Retry</Button>
+        </div>
+        : submission && !editing ? (
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -124,16 +157,17 @@ export function AssignmentViewer({
           <div className="bg-green-50 border border-green-200 rounded-lg p-4">
             <div className="flex items-center gap-2">
               <CheckCircle2 className="w-5 h-5 text-green-600" />
-              <p className="font-medium text-green-900">Submitted on {new Date(submission.submitted_at).toLocaleDateString()}</p>
+              <p className="font-medium text-green-900">Revision {submission.revision} · {new Date(submission.submitted_at).toLocaleDateString()} · {submission.status === 'submitted' ? 'Awaiting grade' : submission.status === 'passed' ? 'Passed' : 'Needs revision'}</p>
             </div>
           </div>
 
           <div className="border rounded-lg p-4">
             <p className="text-xs text-black/50 uppercase tracking-widest mb-2">Your Submission</p>
             <p className="whitespace-pre-wrap text-black/70">{submission.submission_text}</p>
+            <AssignmentAttachments files={submission.attachments ?? []} submissionId={submission.id} learner />
           </div>
 
-          {submission.feedback && (
+          {(submission.feedback || submission.score_percent != null) && (
             <div className="bg-purple-50 border border-purple-200 rounded-lg p-4">
               <p className="text-xs text-purple-700 uppercase tracking-widest font-medium mb-2">Instructor Feedback</p>
               <p className="text-sm text-purple-900 whitespace-pre-wrap">{submission.feedback}</p>
@@ -144,13 +178,20 @@ export function AssignmentViewer({
               )}
             </div>
           )}
+          {submission.status !== 'passed' && <Button variant="outline" onClick={() => {
+            setContent(submission.submission_text);
+            setError('');
+            setEditing(true);
+          }}>Resubmit assignment</Button>}
         </motion.div>
       ) : (
         /* Submission Form */
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium mb-2">Your Submission</label>
+            <label htmlFor={`submission-${assessment.id}`} className="block text-sm font-medium mb-2">Your Submission</label>
             <Textarea
+              id={`submission-${assessment.id}`}
+              maxLength={100000}
               value={content}
               onChange={(e) => setContent(e.target.value)}
               placeholder={`Write your ${isProject ? 'project proposal' : 'submission'} here...`}
@@ -160,6 +201,22 @@ export function AssignmentViewer({
               {content.length} characters
             </p>
           </div>
+          <label className="block space-y-1 text-sm">
+            <span className="font-medium">Attachments</span>
+            <input type="file" className="block w-full" accept=".pdf,.png,.jpg,.jpeg,.txt,.md" multiple disabled={loading} onChange={(event) => {
+              const selected = Array.from(event.currentTarget.files ?? []);
+              if (selected.length > 3 || selected.some((file) => !file.size || file.size > 3 * 1024 * 1024)) {
+                setFiles([]);
+                event.currentTarget.value = '';
+                setError('Choose up to three non-empty files, each 3 MB or smaller.');
+                return;
+              }
+              setFiles(selected);
+              setError('');
+            }} />
+            <span className="block text-black/60">PDF, JPEG, PNG, TXT or Markdown. Up to 3 files, 3 MB each.</span>
+            {editing && <span className="block text-black/60">Attach every file you want included in the new revision. Earlier files stay in the submission history.</span>}
+          </label>
 
           {error && (
             <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-sm text-red-700">
@@ -169,12 +226,17 @@ export function AssignmentViewer({
 
           <Button
             onClick={handleSubmit}
-            disabled={loading || !content.trim()}
+            disabled={loading || (!content.trim() && !files.length)}
             className="w-full bg-green-600 hover:bg-green-700"
             size="lg"
           >
-            {loading ? 'Submitting...' : 'Submit Assignment'}
+            {loading ? 'Submitting...' : editing ? 'Submit revision' : 'Submit Assignment'}
           </Button>
+          {editing && <Button variant="outline" disabled={loading} onClick={() => {
+            setEditing(false);
+            setFiles([]);
+            setError('');
+          }}>Cancel revision</Button>}
         </div>
       )}
 

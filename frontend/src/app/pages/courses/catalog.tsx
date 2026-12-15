@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { Search, Clock, BookOpen } from 'lucide-react';
 import { GlassCard } from '../../components/glass-card';
 import { Input } from '../../components/ui/input';
@@ -45,6 +45,7 @@ export function CourseCatalog() {
       <div className="max-w-6xl mx-auto">
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
           <h1 className="text-5xl mb-3">Course Catalog</h1>
+          <Link className="mb-3 inline-block text-sm font-medium underline" to="/courses/paths">Browse learning paths</Link>
           <p className="text-black/50 mb-10 text-lg">Learn AI, Robotics, and Machine Learning from real research.</p>
 
           <div className="flex flex-col sm:flex-row gap-4 mb-8">

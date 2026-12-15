@@ -15,6 +15,28 @@ let makeApp;
 beforeAll(async()=>{({createApp:makeApp}=await import('../src/app.js'));});
 
 describe('ported API contracts',()=>{
+ it('requires authentication for discussion notifications', async () => {
+   const app = makeApp();
+   await request(app).get('/api/v1/courses/my/discussion-inbox').expect(403);
+   await request(app).patch('/api/v1/courses/my/discussion-inbox/read').send({ comment_id: null }).expect(403);
+ });
+ it('requires sign-in for private recommendations and the cohort calendar', async () => {
+   const app = makeApp();
+   await request(app).get('/api/v1/courses/my/recommendations').expect(403);
+   await request(app).get('/api/v1/courses/my/cohorts').expect(403);
+ });
+ it('lists organizational projects and resolves a project by its own ID', async () => {
+   const id = '11111111-1111-4111-8111-111111111111';
+   const project = { id, title: 'G-Tech project', is_organizational: true };
+   db.$queryRawUnsafe.mockResolvedValueOnce([project]).mockResolvedValueOnce([project]).mockResolvedValueOnce([]);
+   const app = makeApp();
+   await request(app).get('/api/v1/team/projects/organizational').expect(200, [project]);
+   await request(app).get(`/api/v1/team/projects/${id}`).expect(200, project);
+   expect(db.$queryRawUnsafe).toHaveBeenLastCalledWith(
+     expect.stringContaining('WHERE m.is_active=TRUE AND p.id=$1::uuid'), id,
+   );
+   await request(app).get(`/api/v1/team/projects/${id}`).expect(404);
+ });
  it('rejects weak registration data with FastAPI-style 422 details',async()=>{const r=await request(makeApp()).post('/api/v1/auth/register').send({email:'user@example.com',full_name:'Test User',password:'weak'}).expect(422);expect(Array.isArray(r.body.detail)).toBe(true);expect(r.body.detail[0]).toHaveProperty('loc');});
  it('requires bearer authentication for /auth/me',async()=>{const r=await request(makeApp()).get('/api/v1/auth/me').expect(403);expect(r.body).toEqual({detail:'Not authenticated'});});
  it('requires authentication for course classroom AI',async()=>{const r=await request(makeApp()).post('/api/v1/ai/classroom/11111111-1111-4111-8111-111111111111').send({message:'Summarize this course'}).expect(403);expect(r.body).toEqual({detail:'Not authenticated'});});

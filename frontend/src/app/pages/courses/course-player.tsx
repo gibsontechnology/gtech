@@ -449,10 +449,10 @@ export function CoursePlayer() {
                         {assessment.assessment_type === 'quiz' ? (
                           <QuizPlayer
                             assessment={assessment}
-                            onComplete={(score) => {
+                            onComplete={(_score, passed) => {
                               // Only fire after the quiz passes the required threshold.
                               // The backend will verify the QuizAttempt independently.
-                              if (score >= (assessment.passing_score ?? 70)) {
+                              if (passed) {
                                 handleAssessmentPassed();
                               }
                             }}
@@ -487,7 +487,7 @@ export function CoursePlayer() {
                 </Button>
               </div>
 
-              <LessonDiscussion courseId={course.id} lessonId={currentLesson.id} />
+              <LessonDiscussion key={currentLesson.id} courseId={course.id} lessonId={currentLesson.id} />
             </div>
           )}
         </div>

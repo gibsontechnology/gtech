@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { limit10 } from '../../middleware/security.js';
+import { withdrawEnrollment } from '../../services/enrollment-withdrawals.js';
 import { hash } from 'bcryptjs';
 import { z } from 'zod';
 import { requirePermissions } from '../../auth/middleware.js';
@@ -16,7 +18,21 @@ courseCatalogRouter.post('/',...courseAdmin,asyncHandler(async(q,s)=>{const b=sc
 courseCatalogRouter.get('/admin/all',...courseAdmin,asyncHandler(async(q,s)=>{const ids=await managedCourseIds(q.user),rows=ids===null?await prisma.$queryRawUnsafe(`${listSql} GROUP BY c.id ORDER BY c.created_at DESC`):ids.length?await prisma.$queryRawUnsafe(`${listSql} WHERE c.id=ANY($1::uuid[]) GROUP BY c.id ORDER BY c.created_at DESC`,ids):[];s.json(rows.map(courseListOut));}));
 courseCatalogRouter.get('/admin/:course_id',...courseAdmin,requireManagedCourse('course','course_id'),asyncHandler(async(q,s)=>s.json(await courseDetail(uuid.parse(q.params.course_id)))));
 courseCatalogRouter.get('/admin/:course_id/enrollments',...courseAdmin,requireManagedCourse('course','course_id'),asyncHandler(async(q,s)=>{await courseOne(uuid.parse(q.params.course_id));const rows=await prisma.$queryRawUnsafe("SELECT e.*,u.email user_email,COALESCE(u.full_name,'') user_name FROM enrollments e JOIN users u ON u.id=e.user_id WHERE e.course_id=$1::uuid ORDER BY e.enrolled_at DESC",q.params.course_id);s.json(rows);}));
-courseCatalogRouter.delete('/admin/enrollments/:enrollment_id',...courseAdmin,requireManagedCourse('enrollment','enrollment_id'),asyncHandler(async(q,s)=>{const n=await prisma.$executeRawUnsafe('DELETE FROM enrollments WHERE id=$1::uuid',uuid.parse(q.params.enrollment_id));if(!n)throw new HttpError(404,'Enrollment not found');s.status(204).end();}));
+const validateEnrollmentId = asyncHandler(async (q, _s, next) => {
+  uuid.parse(q.params.enrollment_id);
+  next();
+});
+const enrollmentStaff = [...courseAdmin, limit10, validateEnrollmentId, requireManagedCourse('enrollment', 'enrollment_id')];
+
+courseCatalogRouter.patch('/admin/enrollments/:enrollment_id/withdraw', ...enrollmentStaff, asyncHandler(async (q, s) => {
+  const { reason } = z.object({ reason: z.string().trim().max(500).optional() }).parse(q.body);
+  s.json(await withdrawEnrollment(q.params.enrollment_id, String(q.user.id), reason || null));
+}));
+
+courseCatalogRouter.delete('/admin/enrollments/:enrollment_id', ...enrollmentStaff, asyncHandler(async (q, s) => {
+  await withdrawEnrollment(q.params.enrollment_id, String(q.user.id));
+  s.status(204).end();
+}));
 courseCatalogRouter.patch('/:course_id',...courseAdmin,requireManagedCourse('course','course_id'),asyncHandler(async(q,s)=>{const id=uuid.parse(q.params.course_id),b=schema.partial().parse(q.body),{access_code,prerequisite_course_ids,...data}=b;if(access_code)data.access_code_hash=await hash(access_code,12);const out=await patchRow('courses',id,data,'Course not found');if(prerequisite_course_ids){await prisma.$executeRawUnsafe('DELETE FROM course_prerequisites WHERE course_id=$1::uuid',id);for(const prerequisiteId of prerequisite_course_ids){if(prerequisiteId===id)throw new HttpError(422,'A course cannot require itself');await prisma.$executeRawUnsafe('INSERT INTO course_prerequisites(id,course_id,prerequisite_course_id,created_at) VALUES($1::uuid,$2::uuid,$3::uuid,NOW())',newid(),id,prerequisiteId);}}s.json(courseListOut({...out,prerequisite_course_ids}));}));
 courseCatalogRouter.delete('/:course_id',...courseAdmin,requireManagedCourse('course','course_id'),asyncHandler(async(q,s)=>{const n=await prisma.$executeRawUnsafe('DELETE FROM courses WHERE id=$1::uuid',uuid.parse(q.params.course_id));if(!n)throw new HttpError(404,'Course not found');s.status(204).end();}));
 courseCatalogRouter.get('/:course_id',asyncHandler(async(q,s)=>s.json(await courseDetail(uuid.parse(q.params.course_id),true))));

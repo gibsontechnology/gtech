@@ -25,7 +25,6 @@ import {
   Users,
   Building2,
   AlertTriangle,
-  UserCircle,
   Save,
   LifeBuoy,
   Send,
@@ -82,9 +81,11 @@ import { cn } from '../components/ui/utils';
 import { api } from '../utils/api';
 import { useAuthStore } from '../store/authStore';
 import { TeamAdminTab } from '../components/admin-team-tab';
+import { AssignmentReview } from '../components/course/AssignmentReview';
+import type { RubricCriterion } from '../components/course/AssignmentAttachments';
 import { AdminOrdersTab } from '../components/admin-orders-tab';
 
-type Tab = 'dashboard' | 'projects' | 'products' | 'orders' | 'courses' | 'skills' | 'gallery' | 'partners' | 'businesses' | 'profile' | 'support' | 'testimonials' | 'blog' | 'forms' | 'roles' | 'ai_docs' | 'team' | 'users';
+type Tab = 'dashboard' | 'projects' | 'products' | 'orders' | 'courses' | 'skills' | 'gallery' | 'partners' | 'businesses' | 'support' | 'testimonials' | 'blog' | 'forms' | 'roles' | 'ai_docs' | 'team' | 'users';
 
 type AnalyticsResponse = {
   stats: {
@@ -223,6 +224,7 @@ type QuizQuestion = {
 };
 
 type Assessment = {
+  rubric?: RubricCriterion[];
   id: string;
   lesson_id: string;
   assessment_type: AssessmentType;
@@ -2470,25 +2472,6 @@ export function Admin() {
     } catch {} finally { setUsersLoading(false); }
   };
 
-  // Profile settings state
-  type ProfileSettings = {
-    eyebrow: string; full_name: string; title: string; subtitle: string;
-    focus_paragraph_1: string; focus_paragraph_2: string;
-    resume_url: string; resume_filename: string; github_url: string;
-    profile_photo_url: string; portfolio_eyebrow: string; portfolio_subtitle: string;
-  };
-  const blankProfile: ProfileSettings = {
-    eyebrow: 'Personal Portfolio', full_name: '', title: '', subtitle: '',
-    focus_paragraph_1: '', focus_paragraph_2: '',
-    resume_url: '/resume.pdf', resume_filename: 'resume.pdf', github_url: 'https://github.com',
-    profile_photo_url: '', portfolio_eyebrow: 'Portfolio', portfolio_subtitle: '',
-  };
-  const [profileForm, setProfileForm] = useState<ProfileSettings>(blankProfile);
-  const [profileSaving, setProfileSaving] = useState(false);
-  const [profileSaved, setProfileSaved] = useState(false);
-  const [profileError, setProfileError] = useState('');
-  const [resumeUploading, setResumeUploading] = useState(false);
-  const [photoUploading, setPhotoUploading] = useState(false);
 
   // Support tab state
   type TicketSummary = { id: string; ticket_number: string; name: string; email: string; subject: string; category: string; priority: string; status: string; created_at: string; updated_at: string; message_count: number };
@@ -2544,43 +2527,6 @@ export function Admin() {
     } catch {}
   };
 
-  const loadProfile = async () => {
-    try {
-      const data = await api.get<ProfileSettings>('/portfolio/profile');
-      setProfileForm({
-        eyebrow: data.eyebrow ?? '',
-        full_name: data.full_name ?? '',
-        title: data.title ?? '',
-        subtitle: data.subtitle ?? '',
-        focus_paragraph_1: data.focus_paragraph_1 ?? '',
-        focus_paragraph_2: data.focus_paragraph_2 ?? '',
-        resume_url: data.resume_url ?? '/resume.pdf',
-        resume_filename: data.resume_filename ?? 'resume.pdf',
-        github_url: data.github_url ?? 'https://github.com',
-        profile_photo_url: data.profile_photo_url ?? '',
-        portfolio_eyebrow: data.portfolio_eyebrow ?? 'Portfolio',
-        portfolio_subtitle: data.portfolio_subtitle ?? '',
-      });
-    } catch {}
-  };
-
-  const handleSaveProfile = async () => {
-    setProfileSaving(true); setProfileError(''); setProfileSaved(false);
-    try {
-      await api.patch('/portfolio/profile', {
-        ...profileForm,
-        focus_paragraph_1: profileForm.focus_paragraph_1 || null,
-        focus_paragraph_2: profileForm.focus_paragraph_2 || null,
-        profile_photo_url: profileForm.profile_photo_url || null,
-      });
-      setProfileSaved(true);
-      setTimeout(() => setProfileSaved(false), 3000);
-    } catch (e: any) {
-      setProfileError(e.message || 'Save failed.');
-    } finally {
-      setProfileSaving(false);
-    }
-  };
 
   // Skills & Gallery state
   type Skill = { id: string; category: string; name: string; order_index: number };
@@ -2646,7 +2592,6 @@ export function Admin() {
   const ALL_MENU = [
     { id: 'dashboard' as Tab, label: 'Dashboard', icon: LayoutDashboard, perms: [] as string[] },
     { id: 'users' as Tab, label: 'Users', icon: Users, perms: [] as string[] },
-    { id: 'profile' as Tab, label: 'Profile', icon: UserCircle, perms: ['manage_portfolio'] },
     { id: 'support' as Tab, label: 'Support', icon: LifeBuoy, perms: ['manage_tickets'] },
     { id: 'projects' as Tab, label: 'Projects', icon: FolderKanban, perms: ['manage_portfolio'] },
     { id: 'products' as Tab, label: 'Products', icon: ShoppingBag, perms: ['manage_ecommerce'] },
@@ -2788,7 +2733,6 @@ export function Admin() {
       return;
     }
     loadAdminData();
-    loadProfile();
     loadSupport();
     loadCourses();
     loadSkills();
@@ -2966,12 +2910,19 @@ export function Admin() {
   };
   
   const handleRemoveEnrollment = async (enrollmentId: string) => {
-    if (!confirm('Remove this student from the course?')) return;
+    const reason = window.prompt('Withdraw this learner and keep their grades and progress? Enter an optional reason, or select Cancel.');
+    if (reason === null) return;
+    if (reason.trim().length > 500) {
+      window.alert('Withdrawal reasons must be 500 characters or fewer.');
+      return;
+    }
     try {
-      await api.delete(`/courses/admin/enrollments/${enrollmentId}`);
-      setEnrollments((prev) => prev.filter((e) => e.id !== enrollmentId));
-    } catch (err: any) {
-      console.error('Failed to remove enrollment:', err);
+      const withdrawal = await api.patch<{ status: 'dropped'; withdrawn_at: string; withdrawal_reason: string | null }>(
+        `/courses/admin/enrollments/${enrollmentId}/withdraw`, { reason },
+      );
+      setEnrollments((prev) => prev.map((e) => e.id === enrollmentId ? { ...e, ...withdrawal } : e));
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : 'Unable to withdraw this learner.');
     }
   };
   const handleDeleteCourse = (courseId: string) => setConfirmDialog({
@@ -3669,314 +3620,6 @@ export function Admin() {
               />
             )}
 
-            {activeTab === 'profile' && (
-              <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
-                <div className="flex items-center justify-between mb-8">
-                  <h1 className="text-4xl">Portfolio Profile</h1>
-                  <Button onClick={handleSaveProfile} disabled={profileSaving}>
-                    <Save className="w-4 h-4 mr-2" />
-                    {profileSaving ? 'Saving…' : profileSaved ? 'Saved ✓' : 'Save Changes'}
-                  </Button>
-                </div>
-                {profileError && <p className="text-sm text-red-500 mb-4">{profileError}</p>}
-
-                <div className="grid gap-6">
-                  <GlassCard className="p-6">
-                    <h2 className="text-xl mb-5">Hero Section</h2>
-                    <div className="grid gap-4">
-                      <FormField label="Eyebrow Label">
-                        <Input value={profileForm.eyebrow} onChange={(e) => setProfileForm((p) => ({ ...p, eyebrow: e.target.value }))} placeholder="Personal Portfolio" />
-                      </FormField>
-                      <FormField label="Full Name *">
-                        <Input value={profileForm.full_name} onChange={(e) => setProfileForm((p) => ({ ...p, full_name: e.target.value }))} placeholder="John Dalton Gibson" />
-                      </FormField>
-                      <FormField label="Title / Role *">
-                        <Input value={profileForm.title} onChange={(e) => setProfileForm((p) => ({ ...p, title: e.target.value }))} placeholder="AI/ML Engineer & CMU Graduate Student" />
-                      </FormField>
-                      <FormField label="Subtitle">
-                        <Input value={profileForm.subtitle} onChange={(e) => setProfileForm((p) => ({ ...p, subtitle: e.target.value }))} placeholder="Specializing in…" />
-                      </FormField>
-                    </div>
-                  </GlassCard>
-
-                  <GlassCard className="p-6">
-                    <h2 className="text-xl mb-5">Links & Files</h2>
-                    <div className="grid gap-6">
-
-                      {/* ── Resume upload ── */}
-                      <div className="grid gap-2">
-                        <Label className="text-sm font-medium">Resume (PDF)</Label>
-                        <Input
-                          type="file"
-                          accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                          title="Upload resume file"
-                          disabled={resumeUploading}
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            setResumeUploading(true);
-                            try {
-                              const fd = new FormData();
-                              fd.append('file', file);
-                              const res = await api.postForm<{ url: string }>('/media/upload?folder=resumes', fd);
-                              setProfileForm((p) => ({
-                                ...p,
-                                resume_url: res.url,
-                                resume_filename: file.name,
-                              }));
-                            } catch (err: any) {
-                              setProfileError(err.message || 'Resume upload failed.');
-                            } finally {
-                              setResumeUploading(false);
-                              e.target.value = '';
-                            }
-                          }}
-                        />
-                        {resumeUploading && <p className="text-xs text-black/50">Uploading…</p>}
-                        {profileForm.resume_url && !resumeUploading && (
-                          <div className="flex items-center gap-2 text-xs text-black/50 bg-black/5 rounded-lg px-3 py-2">
-                            <span className="truncate flex-1">{profileForm.resume_filename || profileForm.resume_url}</span>
-                            <a
-                              href={profileForm.resume_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-primary hover:underline flex-shrink-0"
-                            >
-                              View
-                            </a>
-                            <button
-                              type="button"
-                              className="text-red-500 hover:text-red-700 flex-shrink-0"
-                              onClick={() => setProfileForm((p) => ({ ...p, resume_url: '', resume_filename: '' }))}
-                            >
-                              Remove
-                            </button>
-                          </div>
-                        )}
-                        <FormField label="Download Filename">
-                          <Input
-                            value={profileForm.resume_filename}
-                            onChange={(e) => setProfileForm((p) => ({ ...p, resume_filename: e.target.value }))}
-                            placeholder="FirstName-LastName-Resume.pdf"
-                          />
-                        </FormField>
-                      </div>
-
-                      {/* ── GitHub URL (kept as text) ── */}
-                      <FormField label="GitHub URL">
-                        <Input
-                          value={profileForm.github_url}
-                          onChange={(e) => setProfileForm((p) => ({ ...p, github_url: e.target.value }))}
-                          placeholder="https://github.com/username"
-                        />
-                      </FormField>
-
-                      {/* ── Profile photo upload ── */}
-                      <div className="grid gap-2">
-                        <Label className="text-sm font-medium">Profile Photo</Label>
-                        <Input
-                          type="file"
-                          accept="image/*"
-                          title="Upload profile photo"
-                          disabled={photoUploading}
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            setPhotoUploading(true);
-                            try {
-                              const fd = new FormData();
-                              fd.append('file', file);
-                              const res = await api.postForm<{ url: string }>('/media/upload?folder=profile', fd);
-                              setProfileForm((p) => ({ ...p, profile_photo_url: res.url }));
-                            } catch (err: any) {
-                              setProfileError(err.message || 'Photo upload failed.');
-                            } finally {
-                              setPhotoUploading(false);
-                              e.target.value = '';
-                            }
-                          }}
-                        />
-                        {photoUploading && <p className="text-xs text-black/50">Uploading…</p>}
-                        {profileForm.profile_photo_url && !photoUploading && (
-                          <div className="flex items-center gap-3 bg-black/5 rounded-lg p-3">
-                            <img
-                              src={profileForm.profile_photo_url}
-                              alt="Profile preview"
-                              className="h-16 w-16 rounded-xl object-cover border border-black/10 flex-shrink-0"
-                              referrerPolicy="no-referrer"
-                              onError={(e) => { (e.currentTarget as HTMLImageElement).style.opacity = '0.3'; }}
-                            />
-                            <div className="flex-1 min-w-0">
-                              <p className="text-xs text-black/50 truncate">{profileForm.profile_photo_url}</p>
-                              <button
-                                type="button"
-                                className="text-xs text-red-500 hover:text-red-700 mt-1"
-                                onClick={() => setProfileForm((p) => ({ ...p, profile_photo_url: '' }))}
-                              >
-                                Remove photo
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-                    </div>
-                  </GlassCard>
-
-                  <GlassCard className="p-6">
-                    <h2 className="text-xl mb-5">Current Focus (sidebar card)</h2>
-                    <div className="grid gap-4">
-                      <FormField label="Paragraph 1">
-                        <Textarea rows={3} value={profileForm.focus_paragraph_1} onChange={(e) => setProfileForm((p) => ({ ...p, focus_paragraph_1: e.target.value }))} placeholder="First focus paragraph…" />
-                      </FormField>
-                      <FormField label="Paragraph 2">
-                        <Textarea rows={3} value={profileForm.focus_paragraph_2} onChange={(e) => setProfileForm((p) => ({ ...p, focus_paragraph_2: e.target.value }))} placeholder="Second focus paragraph…" />
-                      </FormField>
-                    </div>
-                  </GlassCard>
-
-                  <GlassCard className="p-6">
-                    <h2 className="text-xl mb-5">Portfolio Section Header</h2>
-                    <div className="grid gap-4">
-                      <FormField label="Section Title">
-                        <Input value={profileForm.portfolio_eyebrow} onChange={(e) => setProfileForm((p) => ({ ...p, portfolio_eyebrow: e.target.value }))} placeholder="Portfolio" />
-                      </FormField>
-                      <FormField label="Section Subtitle">
-                        <Input value={profileForm.portfolio_subtitle} onChange={(e) => setProfileForm((p) => ({ ...p, portfolio_subtitle: e.target.value }))} placeholder="Explore my work in…" />
-                      </FormField>
-                    </div>
-                  </GlassCard>
-                </div>
-
-                <div className="mt-6 flex justify-end mb-10">
-                  <Button onClick={handleSaveProfile} disabled={profileSaving} size="lg">
-                    <Save className="w-4 h-4 mr-2" />
-                    {profileSaving ? 'Saving…' : profileSaved ? 'Saved ✓' : 'Save Changes'}
-                  </Button>
-                </div>
-
-                {/* ── Work Experience ── */}
-                <div className="mb-8">
-                  <div className="flex items-center justify-between mb-4">
-                    <h2 className="text-2xl font-semibold flex items-center gap-2">
-                      <Briefcase className="w-5 h-5 text-primary" /> Work Experience
-                    </h2>
-                    <Button onClick={handleCreateExperience}><Plus className="w-4 h-4 mr-1" />Add Experience</Button>
-                  </div>
-                  <GlassCard className="overflow-hidden">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Position</TableHead>
-                          <TableHead>Company</TableHead>
-                          <TableHead>Duration</TableHead>
-                          <TableHead>Location</TableHead>
-                          <TableHead>Actions</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {experiences.length === 0 ? (
-                          <TableRow><TableCell colSpan={5} className="text-center text-black/40 py-6">No experience entries yet.</TableCell></TableRow>
-                        ) : experiences.map((exp, idx) => (
-                          <TableRow key={exp.id}>
-                            <TableCell>{exp.position}</TableCell>
-                            <TableCell>{exp.company}</TableCell>
-                            <TableCell>{exp.duration}</TableCell>
-                            <TableCell>{exp.location}</TableCell>
-                            <TableCell>
-                              <div className="flex gap-2">
-                                <Button aria-label="Edit" variant="ghost" size="icon" onClick={() => handleEditExperience(experiences[idx])}><Edit className="w-4 h-4" /></Button>
-                                <Button aria-label="Delete" variant="ghost" size="icon" onClick={() => handleDeleteExperience(exp.id)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </GlassCard>
-                </div>
-
-                {/* ── Education ── */}
-                <div className="mb-8">
-                  <div className="flex items-center justify-between mb-4">
-                    <h2 className="text-2xl font-semibold flex items-center gap-2">
-                      <GraduationCap className="w-5 h-5 text-primary" /> Education
-                    </h2>
-                    <Button onClick={handleCreateEducation}><Plus className="w-4 h-4 mr-1" />Add Education</Button>
-                  </div>
-                  <GlassCard className="overflow-hidden">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Institution</TableHead>
-                          <TableHead>Degree</TableHead>
-                          <TableHead>Field of Study</TableHead>
-                          <TableHead>Years</TableHead>
-                          <TableHead>Actions</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {educations.length === 0 ? (
-                          <TableRow><TableCell colSpan={5} className="text-center text-black/40 py-6">No education entries yet.</TableCell></TableRow>
-                        ) : educations.map((edu, idx) => (
-                          <TableRow key={edu.id}>
-                            <TableCell>{edu.institution}</TableCell>
-                            <TableCell>{edu.degree}</TableCell>
-                            <TableCell>{edu.field_of_study}</TableCell>
-                            <TableCell>{edu.start_year} – {edu.end_year || 'Present'}</TableCell>
-                            <TableCell>
-                              <div className="flex gap-2">
-                                <Button aria-label="Edit" variant="ghost" size="icon" onClick={() => handleEditEducation(educations[idx])}><Edit className="w-4 h-4" /></Button>
-                                <Button aria-label="Delete" variant="ghost" size="icon" onClick={() => handleDeleteEducation(edu.id)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </GlassCard>
-                </div>
-
-                {/* ── Certifications ── */}
-                <div className="mb-8">
-                  <div className="flex items-center justify-between mb-4">
-                    <h2 className="text-2xl font-semibold flex items-center gap-2">
-                      <Award className="w-5 h-5 text-primary" /> Certifications
-                    </h2>
-                    <Button onClick={handleCreateCertification}><Plus className="w-4 h-4 mr-1" />Add Certification</Button>
-                  </div>
-                  <GlassCard className="overflow-hidden">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Title</TableHead>
-                          <TableHead>Issuer</TableHead>
-                          <TableHead>Date</TableHead>
-                          <TableHead>Actions</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {certifications.length === 0 ? (
-                          <TableRow><TableCell colSpan={4} className="text-center text-black/40 py-6">No certifications yet.</TableCell></TableRow>
-                        ) : certifications.map((cert, idx) => (
-                          <TableRow key={cert.id}>
-                            <TableCell>{cert.title}</TableCell>
-                            <TableCell>{cert.issuer}</TableCell>
-                            <TableCell>{cert.date}</TableCell>
-                            <TableCell>
-                              <div className="flex gap-2">
-                                <Button aria-label="Edit" variant="ghost" size="icon" onClick={() => handleEditCertification(certifications[idx])}><Edit className="w-4 h-4" /></Button>
-                                <Button aria-label="Delete" variant="ghost" size="icon" onClick={() => handleDeleteCertification(cert.id)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </GlassCard>
-                </div>
-              </motion.div>
-            )}
 
             {activeTab === 'support' && (
               <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
@@ -5059,6 +4702,9 @@ export function Admin() {
                                     </div>
                                   </div>
 
+                                  {assessment.assessment_type !== 'quiz' && (
+                                    <AssignmentReview assessmentId={assessment.id} initialRubric={assessment.rubric} />
+                                  )}
                                   {assessment.assessment_type === 'quiz' && (
                                     <div className="mt-2 border-t border-black/10 pt-2">
                                       <div className="flex items-center justify-between mb-2">
@@ -5148,23 +4794,19 @@ export function Admin() {
                                     'px-2 py-1 rounded text-xs font-medium',
                                     enrollment.status === 'completed' ? 'bg-green-100 text-green-800' : 'bg-blue-100 text-blue-800'
                                   )}>
-                                    {enrollment.status === 'completed' ? 'Completed' : enrollment.status === 'active' ? 'In Progress' : enrollment.status}
+                                    {enrollment.status === 'completed' ? 'Completed' : enrollment.status === 'active' ? 'In Progress' : enrollment.status === 'dropped' ? 'Withdrawn' : enrollment.status}
                                   </span>
+                                  {enrollment.withdrawn_at && <p className="mt-1 text-xs">{new Date(enrollment.withdrawn_at).toLocaleDateString()}</p>}
+                                  {enrollment.withdrawal_reason && <p className="mt-1 max-w-52 break-words text-xs">{enrollment.withdrawal_reason}</p>}
                                 </TableCell>
                                 <TableCell className="text-sm text-black/50">
                                   {new Date(enrollment.enrolled_at).toLocaleDateString()}
                                 </TableCell>
                                 <TableCell>
                                   <div className="flex gap-2">
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() => {
-                                        // TODO: Implement view enrollment details
-                                      }}
-                                    >
-                                      View Details
-                                    </Button>
+                                    {enrollment.status === 'active' && <Button size="sm" variant="outline" onClick={() => void handleRemoveEnrollment(enrollment.id)}>
+                                      Withdraw learner
+                                    </Button>}
                                   </div>
                                 </TableCell>
                               </TableRow>

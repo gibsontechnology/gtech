@@ -6,7 +6,7 @@ import { api } from '../utils/api';
 
 type TeamMember = {
   id: string;
-  slug: string | null;
+  slug: string;
   full_name: string;
   title: string;
   bio: string | null;
@@ -16,17 +16,8 @@ type TeamMember = {
   twitter_url: string | null;
   github_url: string | null;
   website: string | null;
-  portfolioPath: string;
 };
 
-type ProfileSettings = {
-  full_name: string;
-  title: string;
-  subtitle: string | null;
-  focus_paragraph_1: string | null;
-  profile_photo_url: string | null;
-  github_url: string | null;
-};
 
 function toCard(m: TeamMember, i: number) {
   return (
@@ -52,7 +43,7 @@ function toCard(m: TeamMember, i: number) {
         </div>
 
         <h3 className="text-xl font-bold mb-1">{m.full_name}</h3>
-        <p className="text-primary font-medium text-sm mb-3">{m.title}</p>
+        {m.title && <p className="text-primary font-medium text-sm mb-3">{m.title}</p>}
 
         {m.bio && (
           <p className="text-black/60 text-sm leading-relaxed mb-4 line-clamp-3 flex-1">
@@ -84,10 +75,10 @@ function toCard(m: TeamMember, i: number) {
         </div>
 
         <Link
-          to={m.portfolioPath}
+          to={`/team/${m.slug}`}
           className="inline-flex items-center justify-center rounded-md bg-primary px-5 py-2 text-sm text-white hover:bg-primary/90 transition-colors mt-auto"
         >
-          View Portfolio
+          View profile
         </Link>
       </div>
     </motion.div>
@@ -97,34 +88,15 @@ function toCard(m: TeamMember, i: number) {
 export function Team() {
   const [allMembers, setAllMembers] = useState<TeamMember[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    Promise.all([
-      api.get<ProfileSettings>('/portfolio/profile'),
-      api.get<Omit<TeamMember, 'portfolioPath'>[]>('/team'),
-    ]).then(([profile, members]) => {
-      const ceo: TeamMember = {
-        id: 'ceo',
-        slug: null,
-        full_name: profile.full_name,
-        title: profile.title,
-        bio: profile.focus_paragraph_1 ?? null,
-        photo_url: profile.profile_photo_url ?? null,
-        headline: profile.subtitle ?? null,
-        linkedin_url: null,
-        twitter_url: null,
-        github_url: profile.github_url ?? null,
-        website: null,
-        portfolioPath: '/portfolio',
-      };
-
-      const rest: TeamMember[] = members.map((m) => ({
-        ...m,
-        portfolioPath: `/team/${m.slug}`,
-      }));
-
-      setAllMembers([ceo, ...rest]);
-    }).finally(() => setLoading(false));
+    let active = true;
+    api.get<TeamMember[]>('/team')
+      .then((members) => { if (active) setAllMembers(members); })
+      .catch(() => { if (active) setError('Unable to load the team.'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, []);
 
   return (
@@ -153,6 +125,8 @@ export function Team() {
               </div>
             ))}
           </div>
+        ) : error ? <p role="alert">{error}</p> : allMembers.length === 0 ? (
+          <p className="text-center text-black/60">No team members have been published yet.</p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
             {allMembers.map((member, i) => toCard(member, i))}

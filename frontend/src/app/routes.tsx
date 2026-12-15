@@ -2,7 +2,6 @@ import { createBrowserRouter, Navigate, Link, useLocation } from 'react-router';
 import { lazy, Suspense } from 'react';
 import { Layout } from './components/layout';
 import { Landing } from './pages/landing';
-import { Portfolio } from './pages/portfolio';
 import { Gallery } from './pages/gallery';
 import { Store } from './pages/store';
 import { ProductDetail } from './pages/product-detail';
@@ -30,11 +29,14 @@ import { BusinessDetail } from './pages/business-detail';
 import { ProjectDetail } from './pages/project-detail';
 import { Projects } from './pages/projects';
 import { ProjectOrgDetail } from './pages/project-org-detail';
-import { Resume } from './pages/resume';
 import { useAuthStore } from './store/authStore';
 
 const Admin=lazy(()=>import('./pages/admin').then((module)=>({default:module.Admin})));
 const CourseBuilder=lazy(()=>import('./pages/courses/course-builder').then((module)=>({default:module.CourseBuilder})));
+const TeachingCourses=lazy(()=>import('./pages/courses/teaching').then((module)=>({default:module.TeachingCourses})));
+const LearningPaths=lazy(()=>import('./pages/courses/learning-paths').then((module)=>({default:module.LearningPaths})));
+const LearningPathDetail=lazy(()=>import('./pages/courses/learning-paths').then((module)=>({default:module.LearningPathDetail})));
+const ManageLearningPaths=lazy(()=>import('./pages/courses/manage-paths').then((module)=>({default:module.ManageLearningPaths})));
 const CourseDetail=lazy(()=>import('./pages/courses/course-detail').then((module)=>({default:module.CourseDetail})));
 const CoursePlayer=lazy(()=>import('./pages/courses/course-player').then((module)=>({default:module.CoursePlayer})));
 const MyLearning=lazy(()=>import('./pages/courses/my-learning').then((module)=>({default:module.MyLearning})));
@@ -81,13 +83,18 @@ function NotFound() {
   );
 }
 
+function RequireCourseStaff({ children }: { children: React.ReactNode }) {
+  const allowed = useAuthStore((state) => state.hasPermission('manage_courses', 'manage_own_courses'));
+  return <RequireAuth>{allowed ? children : <Navigate to="/" replace />}</RequireAuth>;
+}
+
 export const router = createBrowserRouter([
   {
     path: '/',
     Component: Layout,
     children: [
       { index: true, Component: Landing },
-      { path: 'portfolio', Component: Portfolio },
+      { path: 'portfolio', element: <Navigate to="/team" replace /> },
       { path: 'gallery', Component: Gallery },
       { path: 'store', Component: Store },
       { path: 'store/product/:id', Component: ProductDetail },
@@ -105,8 +112,12 @@ export const router = createBrowserRouter([
         element: <RequireAdmin><Deferred><Admin /></Deferred></RequireAdmin>,
       },
       {
+        path: 'admin/courses/teaching',
+        element: <RequireCourseStaff><Deferred><TeachingCourses /></Deferred></RequireCourseStaff>,
+      },
+      {
         path: 'admin/courses/:courseId/builder',
-        element: <RequireAdmin><Deferred><CourseBuilder /></Deferred></RequireAdmin>,
+        element: <RequireCourseStaff><Deferred><CourseBuilder /></Deferred></RequireCourseStaff>,
       },
       { path: 'login', Component: Login },
       { path: 'register', Component: Register },
@@ -143,6 +154,9 @@ export const router = createBrowserRouter([
       { path: 'forms/:slug', Component: FormPage },
       // Courses — public
       { path: 'courses', Component: CourseCatalog },
+      { path: 'courses/paths', element: <Deferred><LearningPaths /></Deferred> },
+      { path: 'courses/paths/:pathId', element: <RequireAuth><Deferred><LearningPathDetail /></Deferred></RequireAuth> },
+      { path: 'admin/courses/paths', element: <RequireCourseStaff><Deferred><ManageLearningPaths /></Deferred></RequireCourseStaff> },
       { path: 'courses/certificate/:certNumber', element: <Deferred><CertificatePage /></Deferred> },
       { path: 'docs', Component: Docs },
       { path: 'courses/:courseId', element: <Deferred><CourseDetail /></Deferred> },
@@ -155,8 +169,8 @@ export const router = createBrowserRouter([
       { path: '*', Component: NotFound },
     ],
   },
-  // Resume — standalone (no navbar) so print output is clean
-  { path: '/resume', Component: Resume },
+  // Legacy public profile URLs lead to the team roster.
+  { path: '/resume', element: <Navigate to="/team" replace /> },
   // Course player is full-screen (no navbar/footer) — auth required
   {
     path: '/courses/:courseId/learn',

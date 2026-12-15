@@ -1,9 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Github, Linkedin, Mail } from 'lucide-react';
+import { Linkedin, Mail } from 'lucide-react';
 import { Link } from 'react-router';
-import { api } from '../utils/api';
-
-type Profile = { github_url: string; full_name: string };
 
 // lucide-react has no X (formerly Twitter) mark.
 function XIcon({ className }: { className?: string }) {
@@ -32,7 +28,6 @@ const columns: { title: string; links: { to: string; label: string }[] }[] = [
     links: [
       { to: '/blog', label: 'Blog & News' },
       { to: '/forms', label: 'Apply / Register' },
-      { to: '/portfolio#publications', label: 'Publications' },
       { to: '/docs', label: 'Help & Docs' },
     ],
   },
@@ -40,21 +35,12 @@ const columns: { title: string; links: { to: string; label: string }[] }[] = [
     title: 'Company',
     links: [
       { to: '/team', label: 'Our Team' },
-      { to: '/portfolio', label: 'CEO & Founder' },
       { to: '/contact', label: 'Contact' },
     ],
   },
 ];
 
 export function Footer() {
-  const [profile, setProfile] = useState<Profile | null>(null);
-
-  useEffect(() => {
-    api.get<Profile>('/portfolio/profile').then(setProfile).catch(() => {});
-  }, []);
-
-  const githubUrl = profile?.github_url || 'https://github.com';
-
   return (
     <footer className="border-t border-surface-border bg-surface">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14">
@@ -69,9 +55,6 @@ export function Footer() {
               <span className="whitespace-nowrap">G-Tech</span> connects STEM education, applied research, and technology entrepreneurship to develop skills and practical solutions for Liberia, Africa, and beyond.
             </p>
             <div className="flex -ml-3">
-              <a href={githubUrl} target="_blank" rel="noopener noreferrer" className={socialClass} aria-label="G-Tech on GitHub">
-                <Github className="w-5 h-5" aria-hidden />
-              </a>
               <a href="https://linkedin.com/company/gibson-technologies" target="_blank" rel="noopener noreferrer" className={socialClass} aria-label="G-Tech on LinkedIn">
                 <Linkedin className="w-5 h-5" aria-hidden />
               </a>

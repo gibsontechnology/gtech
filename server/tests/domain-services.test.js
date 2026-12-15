@@ -9,7 +9,8 @@ vi.mock('../src/lib/prisma.js',()=>({prisma:db}));
 
 const {calculateCouponDiscount,completeComplimentaryCoursePurchase}=await import('../src/services/course-coupons.js');
 const {managedCourseIds,assertCourseManager}=await import('../src/services/course-access.js');
-const {createOrderFromCart,markStripeOrderPaid}=await import('../src/services/order-lifecycle.js');
+const {cancelUnpaidOrder,createOrderFromCart,markStripeOrderPaid}=await import('../src/services/order-lifecycle.js');
+const {gradeQuiz,submitQuiz}=await import('../src/services/quiz-grading.js');
 const {enqueueDurable}=await import('../src/jobs/durable.js');
 
 describe('course coupon calculations',()=>{
@@ -48,6 +49,30 @@ describe('course manager scope',()=>{
 
 describe('order inventory lifecycle',()=>{
   beforeEach(()=>vi.clearAllMocks());
+  it('records the reserved stock balance in the checkout transaction', async () => {
+    const tx = {$queryRawUnsafe:vi.fn(), $executeRawUnsafe:vi.fn()};
+    tx.$queryRawUnsafe
+      .mockResolvedValueOnce([{product_id:'product-1',quantity:2,stock_quantity:3,in_stock:true,is_active:true,price:10}])
+      .mockResolvedValueOnce([{stock_quantity:1}])
+      .mockResolvedValueOnce([{status:'payment_pending'}]);
+    db.$transaction.mockImplementation((work)=>work(tx));
+    await expect(createOrderFromCart({userId:'user-1',shippingAddress:{}})).resolves.toMatchObject({status:'payment_pending'});
+    expect(tx.$executeRawUnsafe).toHaveBeenCalledWith(expect.stringContaining('order_inventory_movements'),expect.any(String),expect.any(String),'product-1','reserved',-2,1);
+  });
+  it('restores reserved stock and records one release across cancellation retries', async () => {
+    const cancelled = {id:'order-1',status:'cancelled'};
+    const tx = {$queryRawUnsafe:vi.fn(), $executeRawUnsafe:vi.fn()};
+    tx.$queryRawUnsafe
+      .mockResolvedValueOnce([{status:'payment_pending',payment_status:'pending'}])
+      .mockResolvedValueOnce([cancelled])
+      .mockResolvedValueOnce([{product_id:'product-1',quantity:2}])
+      .mockResolvedValueOnce([{stock_quantity:3}])
+      .mockResolvedValueOnce([cancelled]);
+    db.$transaction.mockImplementation((work)=>work(tx));
+    await expect(cancelUnpaidOrder('order-1')).resolves.toEqual(cancelled);
+    await expect(cancelUnpaidOrder('order-1')).resolves.toEqual(cancelled);
+    expect(tx.$executeRawUnsafe).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('order_inventory_movements'),expect.any(String),'order-1','product-1','released',2,3);
+  });
   it('rejects checkout before creating an order when stock is insufficient',async()=>{
     const tx={$queryRawUnsafe:vi.fn().mockResolvedValueOnce([{product_name:'Last item',product_id:'product-1',quantity:2,stock_quantity:1,in_stock:true,is_active:true}]),$executeRawUnsafe:vi.fn()};
     db.$transaction.mockImplementation((work)=>work(tx));
@@ -58,6 +83,43 @@ describe('order inventory lifecycle',()=>{
     db.$transaction.mockImplementation((work)=>work(db));
     db.$queryRawUnsafe.mockResolvedValueOnce([]);
     await expect(markStripeOrderPaid('pi_duplicate')).resolves.toBeNull();
+  });
+  it('keeps inventory reserved when an unpaid order has an active payment reference', async () => {
+    const tx = {$queryRawUnsafe:vi.fn().mockResolvedValueOnce([{
+      status:'payment_pending',payment_status:'pending',payment_reference:'provider-ref',
+    }])};
+    db.$transaction.mockImplementation((work)=>work(tx));
+    await expect(cancelUnpaidOrder('order-1')).rejects.toMatchObject({status:409});
+    expect(tx.$queryRawUnsafe).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('quiz grading', () => {
+  const single = {options:['A','B'], correct_answer_index:0};
+  const multi = {options:['A','B','C'], is_multi_select:true, correct_answer_indices:[0,2]};
+
+  it('scores skipped single answers as incorrect and honors a zero passing score', () => {
+    expect(gradeQuiz([single], [null], 0)).toMatchObject({score:0,passed:true,results:[{correct:false,your_answer:null}]});
+  });
+
+  it('grades multi-select answers independently of selection order', () => {
+    expect(gradeQuiz([multi], [[2,0]], 70)).toMatchObject({score:100,passed:true});
+  });
+
+  it('rejects missing, duplicate and out-of-range answers', () => {
+    expect(() => gradeQuiz([single], [], 70)).toThrow('Send one answer per question');
+    expect(() => gradeQuiz([multi], [[0,0]], 70)).toThrow('Invalid answer for question 1');
+    expect(() => gradeQuiz([single], [3], 70)).toThrow('Invalid answer for question 1');
+  });
+
+  it('rejects an exhausted attempt limit before inserting another result', async () => {
+    const tx = {$queryRawUnsafe:vi.fn()
+      .mockResolvedValueOnce([{enrollment_id:'enrollment-1',passing_score:70,max_attempts:2}])
+      .mockResolvedValueOnce([single])
+      .mockResolvedValueOnce([{next_attempt:3,attempts_used:2}])};
+    db.$transaction.mockImplementation((work)=>work(tx));
+    await expect(submitQuiz('quiz-1','user-1',[0])).rejects.toMatchObject({status:409});
+    expect(tx.$queryRawUnsafe).toHaveBeenCalledTimes(3);
   });
 });
 

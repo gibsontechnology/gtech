@@ -7,7 +7,7 @@ healthRouter.get('/health', (_request, response) => response.json({ status: 'ok'
 healthRouter.get('/health/ready', async (_request, response) => {
   try {
     await prisma.$queryRawUnsafe('SELECT 1');
-    const rows=await prisma.$queryRawUnsafe("SELECT 1 FROM schema_migrations WHERE name='0036_background_jobs.sql'");
+    const rows=await prisma.$queryRawUnsafe("SELECT 1 FROM schema_migrations WHERE name='0046_enrollment_withdrawals_and_snapshots.sql'");
     if(!rows.length)return response.status(503).json({status:'not_ready',database:true,migrations:false});
     return response.json({status:'ready',database:true,migrations:true,version:config.APP_VERSION});
   } catch {

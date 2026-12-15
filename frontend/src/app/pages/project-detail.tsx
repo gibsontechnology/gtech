@@ -56,10 +56,15 @@ export function ProjectDetail() {
 
   useEffect(() => {
     if (!id) return;
+    let active = true;
+    setLoading(true);
+    setNotFound(false);
+    setProject(null);
     api.get<ProjectDetail>(`/portfolio/projects/${id}`)
-      .then(setProject)
-      .catch(() => setNotFound(true))
-      .finally(() => setLoading(false));
+      .then((data) => { if (active) setProject(data); })
+      .catch(() => { if (active) setNotFound(true); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [id]);
 
   if (loading) {
@@ -79,7 +84,7 @@ export function ProjectDetail() {
       <div className="min-h-screen pt-24 pb-20 px-4 flex flex-col items-center justify-center text-center">
         <p className="text-6xl font-bold text-black/10 mb-4">404</p>
         <h1 className="text-2xl mb-3">Project not found</h1>
-        <Link to="/portfolio" className="text-primary hover:underline text-sm">← Back to Portfolio</Link>
+        <Link to="/projects" className="text-primary hover:underline text-sm">← Back to Projects</Link>
       </div>
     );
   }
@@ -92,8 +97,8 @@ export function ProjectDetail() {
       {/* Hero */}
       <div className="bg-gradient-to-br from-primary/5 via-white to-white border-b border-black/5">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-          <Link to="/portfolio" className="inline-flex items-center gap-1.5 text-sm text-black/50 hover:text-primary transition-colors mb-8">
-            <ArrowLeft className="w-4 h-4" /> Portfolio
+          <Link to="/projects" className="inline-flex items-center gap-1.5 text-sm text-black/50 hover:text-primary transition-colors mb-8">
+            <ArrowLeft className="w-4 h-4" /> Projects
           </Link>
 
           <div className="flex flex-col sm:flex-row gap-8 items-start">

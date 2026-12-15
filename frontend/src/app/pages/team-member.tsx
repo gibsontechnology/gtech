@@ -125,7 +125,7 @@ export function TeamMember() {
 
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: 0.1 }} className="flex-1">
               <h1 className="text-4xl font-bold mb-1">{member.full_name}</h1>
-              <p className="text-primary font-semibold text-lg mb-2">{member.title}</p>
+              {member.title && <p className="text-primary font-semibold text-lg mb-2">{member.title}</p>}
               {member.headline && <p className="text-black/60 text-base mb-4 italic">{member.headline}</p>}
               {member.bio && <p className="text-black/70 leading-relaxed max-w-2xl mb-5">{member.bio}</p>}
 
@@ -274,10 +274,10 @@ export function TeamMember() {
                 {member.projects.map((proj) => (
                   <div key={proj.id} className="bg-white/70 backdrop-blur border border-black/5 rounded-xl overflow-hidden shadow-sm">
                     {proj.image_url && (
-                      <img src={proj.image_url} alt={proj.title} className="w-full h-40 object-cover" />
+                      <Link to={`/projects/${proj.id}`}><img src={proj.image_url} alt={proj.title} className="w-full h-40 object-cover" /></Link>
                     )}
                     <div className="p-5">
-                      <h3 className="font-semibold text-lg mb-2">{proj.title}</h3>
+                      <h3 className="font-semibold text-lg mb-2"><Link to={`/projects/${proj.id}`} className="hover:text-primary">{proj.title}</Link></h3>
                       <p className="text-black/65 text-sm leading-relaxed mb-3">{proj.description}</p>
                       {proj.tech_stack.length > 0 && (
                         <div className="flex flex-wrap gap-1.5 mb-4">

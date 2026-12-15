@@ -7,10 +7,41 @@ import { enqueueDurable } from '../jobs/durable.js';
 const money=(value)=>Number(value).toFixed(2);
 
 async function restoreInventory(tx,orderId){
-  const items=await tx.$queryRawUnsafe('SELECT product_id,quantity FROM order_items WHERE order_id=$1::uuid',orderId);
+  const items=await tx.$queryRawUnsafe('SELECT product_id,SUM(quantity)::int quantity FROM order_items WHERE order_id=$1::uuid AND product_id IS NOT NULL GROUP BY product_id ORDER BY product_id',orderId);
   for(const item of items){
-    await tx.$executeRawUnsafe('UPDATE products SET stock_quantity=stock_quantity+$1,in_stock=TRUE,updated_at=NOW() WHERE id=$2::uuid',item.quantity,String(item.product_id));
+    const productId = String(item.product_id);
+    const [product] = await tx.$queryRawUnsafe(
+      'UPDATE products SET stock_quantity=stock_quantity+$1,in_stock=TRUE,updated_at=NOW() WHERE id=$2::uuid RETURNING stock_quantity',
+      item.quantity, productId,
+    );
+    if (product) await recordMovement(tx, orderId, productId, 'released', item.quantity, product.stock_quantity);
   }
+}
+
+async function recordMovement(tx, orderId, productId, kind, quantityDelta, stockAfter) {
+  await tx.$executeRawUnsafe(
+    'INSERT INTO order_inventory_movements(id,order_id,product_id,kind,quantity_delta,stock_after) VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,$6)',
+    randomUUID(), orderId, productId, kind, quantityDelta, stockAfter,
+  );
+}
+
+export async function cancelUnpaidOrder(orderId) {
+  return prisma.$transaction(async (tx) => {
+    const [order] = await tx.$queryRawUnsafe('SELECT * FROM orders WHERE id=$1::uuid FOR UPDATE', orderId);
+    if (!order) throw new HttpError(404, 'Order not found');
+    if (order.status === 'cancelled') return order;
+    if (!['pending', 'payment_pending'].includes(order.status) || order.payment_status !== 'pending') {
+      throw new HttpError(409, 'Only unpaid orders can be cancelled');
+    }
+    if (order.payment_intent_id || order.payment_reference) {
+      throw new HttpError(409, 'A provider payment is in progress. Reconcile it before cancelling.');
+    }
+    const [cancelled] = await tx.$queryRawUnsafe(
+      "UPDATE orders SET status='cancelled',updated_at=NOW() WHERE id=$1::uuid RETURNING *", orderId,
+    );
+    if (order.status === 'payment_pending') await restoreInventory(tx, orderId);
+    return cancelled;
+  });
 }
 
 export async function createOrderFromCart({userId,paymentProvider,billingEmail,billingName,phoneNumber,shippingAddress}){
@@ -18,14 +49,16 @@ export async function createOrderFromCart({userId,paymentProvider,billingEmail,b
     const cartRows=await tx.$queryRawUnsafe('SELECT ci.*,p.name product_name,p.price,p.discounted_price,p.stock_quantity,p.in_stock,p.is_active FROM cart_items ci JOIN products p ON p.id=ci.product_id WHERE ci.user_id=$1::uuid ORDER BY p.id FOR UPDATE OF p',userId);
     if(!cartRows.length)throw new HttpError(400,'Cart is empty');
 
+    const orderId = randomUUID();
     for(const item of cartRows){
       if(!item.is_active||!item.in_stock||item.stock_quantity<item.quantity)throw new HttpError(409,`${item.product_name} does not have enough stock`);
-      const updated=await tx.$queryRawUnsafe('UPDATE products SET stock_quantity=stock_quantity-$1,in_stock=(stock_quantity-$1)>0,updated_at=NOW() WHERE id=$2::uuid AND is_active=TRUE AND in_stock=TRUE AND stock_quantity>=$1 RETURNING id',item.quantity,String(item.product_id));
+      const updated=await tx.$queryRawUnsafe('UPDATE products SET stock_quantity=stock_quantity-$1,in_stock=(stock_quantity-$1)>0,updated_at=NOW() WHERE id=$2::uuid AND is_active=TRUE AND in_stock=TRUE AND stock_quantity>=$1 RETURNING stock_quantity',item.quantity,String(item.product_id));
       if(!updated.length)throw new HttpError(409,`${item.product_name} is no longer available in the requested quantity`);
+      await recordMovement(tx, orderId, String(item.product_id), 'reserved', -item.quantity, updated[0].stock_quantity);
     }
 
     const subtotal=cartRows.reduce((sum,item)=>sum+Number(item.discounted_price??item.price)*item.quantity,0);
-    const tax=Math.round(subtotal*config.TAX_RATE*100)/100,total=subtotal+tax,orderId=randomUUID();
+    const tax=Math.round(subtotal*config.TAX_RATE*100)/100,total=subtotal+tax;
     await tx.$executeRawUnsafe("INSERT INTO orders(id,user_id,status,subtotal,tax,total,payment_provider,payment_status,billing_email,billing_name,phone_number,shipping_address,created_at,updated_at) VALUES($1::uuid,$2::uuid,'payment_pending',$3,$4,$5,$6,'pending',$7,$8,$9,$10::jsonb,NOW(),NOW())",orderId,userId,money(subtotal),money(tax),money(total),paymentProvider,billingEmail,billingName,phoneNumber??null,JSON.stringify(shippingAddress));
     for(const item of cartRows){
       const unit=Number(item.discounted_price??item.price);

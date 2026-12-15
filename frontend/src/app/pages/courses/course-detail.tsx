@@ -270,6 +270,7 @@ function CourseDetailInner() {
   if (!course) return <div className="min-h-screen pt-24 flex items-center justify-center"><p className="text-black/40">Course not found.</p></div>;
 
   const enrolled = isAuthenticated && isEnrolled(course.id);
+  const withdrawn = isAuthenticated && getEnrollment(course.id)?.status === 'dropped';
   const progress = isAuthenticated ? getCourseProgress(course.id) : 0;
   const totalLessons = course.sections?.reduce((a, s) => a + s.lessons.length, 0) ?? 0;
 
@@ -538,7 +539,7 @@ function CourseDetailInner() {
               <div className="text-3xl font-bold mb-1">
                 {course.is_free ? 'Free' : `$${Number(course.price).toFixed(2)}`}
               </div>
-              {course.is_private && !enrolled && (
+              {course.is_private && !enrolled && !withdrawn && (
                 <div className="flex items-center gap-1.5 text-xs text-black/50 mb-3">
                   <KeyRound className="w-3.5 h-3.5" /> Access code required
                 </div>
@@ -549,7 +550,9 @@ function CourseDetailInner() {
                 </div>
               )}
 
-              {enrolled ? (
+              {withdrawn ? (
+                <p className="mb-3 text-sm">Your enrollment was withdrawn. Contact the course team for help.</p>
+              ) : enrolled ? (
                 <Button className="w-full mb-3" onClick={() => {
                   const enrollment = getEnrollment(course.id);
                   const resumeId = enrollment?.last_accessed_lesson_id;
@@ -568,7 +571,7 @@ function CourseDetailInner() {
                 </Button>
               )}
 
-              {!course.is_free && !enrolled && (
+              {!course.is_free && !enrolled && !withdrawn && (
                 <p className="text-xs text-black/40 text-center mb-3 flex items-center justify-center gap-1">
                   <Lock className="w-3 h-3" /> Secure payment via Stripe
                 </p>

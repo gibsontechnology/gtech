@@ -89,7 +89,7 @@ export function TeamAdminTab() {
 
   const openEdit = async (m: TeamMember) => {
     try {
-      const detail = await api.get<TeamMember>(`/team/${m.slug}`);
+      const detail = await api.get<TeamMember>(`/team/admin/${m.id}`);
       setSelected(detail);
       setForm({
         slug: detail.slug, full_name: detail.full_name, title: detail.title,
@@ -178,8 +178,8 @@ export function TeamAdminTab() {
 
   // ── Sub-item helpers ──────────────────────────────────────────────────────
 
-  const refreshDetail = async (memberId: string, memberSlug: string) => {
-    const detail = await api.get<TeamMember>(`/team/${memberSlug}`);
+  const refreshDetail = async (memberId: string) => {
+    const detail = await api.get<TeamMember>(`/team/admin/${memberId}`);
     setForm((f) => ({ ...f, experiences: detail.experiences, educations: detail.educations, projects: detail.projects, certifications: detail.certifications }));
   };
 
@@ -192,7 +192,7 @@ export function TeamAdminTab() {
       } else {
         await api.post(`/team/admin/${selected.id}/experiences`, expForm);
       }
-      await refreshDetail(selected.id, form.slug || selected.slug);
+      await refreshDetail(selected.id);
       setExpForm(BLANK_EXP);
       setEditingExp(null);
     } catch (err: any) { alert(err.message); } finally { setSubSaving(false); }
@@ -201,7 +201,7 @@ export function TeamAdminTab() {
   const deleteExp = async (expId: string) => {
     if (!selected || !confirm('Delete?')) return;
     await api.delete(`/team/admin/${selected.id}/experiences/${expId}`);
-    await refreshDetail(selected.id, form.slug || selected.slug);
+    await refreshDetail(selected.id);
   };
 
   const saveEdu = async () => {
@@ -213,7 +213,7 @@ export function TeamAdminTab() {
       } else {
         await api.post(`/team/admin/${selected.id}/educations`, eduForm);
       }
-      await refreshDetail(selected.id, form.slug || selected.slug);
+      await refreshDetail(selected.id);
       setEduForm(BLANK_EDU);
       setEditingEdu(null);
     } catch (err: any) { alert(err.message); } finally { setSubSaving(false); }
@@ -222,7 +222,7 @@ export function TeamAdminTab() {
   const deleteEdu = async (eduId: string) => {
     if (!selected || !confirm('Delete?')) return;
     await api.delete(`/team/admin/${selected.id}/educations/${eduId}`);
-    await refreshDetail(selected.id, form.slug || selected.slug);
+    await refreshDetail(selected.id);
   };
 
   const saveProj = async () => {
@@ -240,7 +240,7 @@ export function TeamAdminTab() {
       } else {
         await api.post(`/team/admin/${selected.id}/projects`, payload);
       }
-      await refreshDetail(selected.id, form.slug || selected.slug);
+      await refreshDetail(selected.id);
       setProjForm(BLANK_PROJ);
       setEditingProj(null);
     } catch (err: any) { alert(err.message); } finally { setSubSaving(false); }
@@ -249,7 +249,7 @@ export function TeamAdminTab() {
   const deleteProj = async (projId: string) => {
     if (!selected || !confirm('Delete?')) return;
     await api.delete(`/team/admin/${selected.id}/projects/${projId}`);
-    await refreshDetail(selected.id, form.slug || selected.slug);
+    await refreshDetail(selected.id);
   };
 
   const saveCert = async () => {
@@ -262,7 +262,7 @@ export function TeamAdminTab() {
       } else {
         await api.post(`/team/admin/${selected.id}/certifications`, payload);
       }
-      await refreshDetail(selected.id, form.slug || selected.slug);
+      await refreshDetail(selected.id);
       setCertForm(BLANK_CERT);
       setEditingCert(null);
     } catch (err: any) { alert(err.message); } finally { setSubSaving(false); }
@@ -271,7 +271,7 @@ export function TeamAdminTab() {
   const deleteCert = async (certId: string) => {
     if (!selected || !confirm('Delete?')) return;
     await api.delete(`/team/admin/${selected.id}/certifications/${certId}`);
-    await refreshDetail(selected.id, form.slug || selected.slug);
+    await refreshDetail(selected.id);
   };
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -300,8 +300,8 @@ export function TeamAdminTab() {
               <Input className="mt-1" value={form.full_name} onChange={(e) => setForm((f) => ({ ...f, full_name: e.target.value }))} />
             </div>
             <div>
-              <Label>Title / Role *</Label>
-              <Input className="mt-1" placeholder="e.g. CEO, Software Engineer" value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} />
+              <Label>Title / Role</Label>
+              <Input className="mt-1" placeholder="Optional" value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} />
             </div>
             <div>
               <Label>URL Slug *</Label>
@@ -365,7 +365,7 @@ export function TeamAdminTab() {
         </GlassCard>
 
         <div className="flex gap-3 mb-8">
-          <Button onClick={handleSave} disabled={saving || !form.full_name || !form.title || !form.slug}>
+          <Button onClick={handleSave} disabled={saving || !form.full_name.trim() || !form.slug.trim()}>
             <Save className="w-4 h-4 mr-2" />{saving ? 'Saving…' : 'Save Profile'}
           </Button>
         </div>

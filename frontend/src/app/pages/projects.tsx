@@ -16,6 +16,7 @@ export type OrganizationalProject = {
   contributor_name: string;
   contributor_slug: string;
   contributor_photo_url: string | null;
+  is_organizational: boolean;
 };
 
 export function ProjectCard({ project, index }: { project: OrganizationalProject; index: number }) {
@@ -41,6 +42,7 @@ export function ProjectCard({ project, index }: { project: OrganizationalProject
             <h3 className="text-xl mb-2">{project.title}</h3>
           </Link>
           <p className="text-black/60 mb-4 flex-1 text-sm leading-relaxed">{project.description}</p>
+          <Link to={`/projects/${project.id}`} className="mb-4 self-start text-sm font-medium text-primary underline" aria-label={`View project: ${project.title}`}>View project</Link>
           {project.tech_stack.length > 0 && (
             <div className="flex flex-wrap gap-2 mb-4">
               {project.tech_stack.map((tag) => (
@@ -80,13 +82,16 @@ export function ProjectCard({ project, index }: { project: OrganizationalProject
 
 export function Projects() {
   const [projects, setProjects] = useState<OrganizationalProject[]>([]);
+  const [archive, setArchive] = useState<{ id: string; title: string; description: string }[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
   useEffect(() => {
     api.get<OrganizationalProject[]>('/team/projects/organizational')
       .then(setProjects)
-      .catch(() => {})
+      .catch(() => setError(true))
       .finally(() => setLoading(false));
+    api.get<typeof archive>('/portfolio/projects').then(setArchive).catch(() => {});
   }, []);
 
   return (
@@ -105,7 +110,7 @@ export function Projects() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
             {[...Array(6)].map((_, i) => <div key={i} className="h-80 bg-black/5 rounded-xl animate-pulse" />)}
           </div>
-        ) : projects.length === 0 ? (
+        ) : error ? <p role="alert" className="text-center">Unable to load projects.</p> : projects.length === 0 ? (
           <p className="text-center text-black/40 py-20">No organizational projects published yet.</p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
@@ -114,6 +119,17 @@ export function Projects() {
             ))}
           </div>
         )}
+        {archive.length > 0 && <section className="mt-12">
+          <h2 className="mb-4 text-2xl font-semibold">Portfolio projects</h2>
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {archive.map((project) => <li key={project.id}>
+              <Link className="block rounded-lg border p-4 hover:border-primary" to={`/portfolio/project/${project.id}`}>
+                <h3 className="font-medium">{project.title}</h3>
+                <p className="mt-1 line-clamp-2 text-sm text-black/60">{project.description}</p>
+              </Link>
+            </li>)}
+          </ul>
+        </section>}
       </div>
     </div>
   );

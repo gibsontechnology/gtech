@@ -29,6 +29,7 @@ export function Navbar() {
   const user = useAuthStore((s) => s.user);
   const clearAuth = useAuthStore((s) => s.clearAuth);
   const isAdmin = user?.is_admin === true;
+  const canTeach = useAuthStore((state) => state.hasPermission('manage_courses', 'manage_own_courses'));
 
   const navItems = [
     { name: 'Home', path: '/' },
@@ -262,6 +263,10 @@ export function Navbar() {
                       <ShoppingBag className="w-4 h-4" />
                       <span>My Orders</span>
                     </Link>
+                    {canTeach && (
+                      <Link to="/admin/courses/teaching" onClick={() => setUserMenuOpen(false)}
+                        className="block px-3 py-2 text-sm hover:bg-black/5">Teaching courses</Link>
+                    )}
                     {isAdmin && (
                       <Link
                         to="/admin"
@@ -394,6 +399,9 @@ export function Navbar() {
                       <Settings className="w-4 h-4 mr-1" /> Profile
                     </Button>
                   </Link>
+                  {canTeach && <Button asChild variant="ghost" size="sm">
+                    <Link to="/admin/courses/teaching" onClick={() => setIsOpen(false)}>Teaching courses</Link>
+                  </Button>}
                   {isAdmin && (
                     <Link to="/admin" onClick={() => setIsOpen(false)}>
                       <Button variant="default" size="sm">Dashboard</Button>

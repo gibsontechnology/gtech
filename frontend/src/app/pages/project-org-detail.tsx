@@ -15,10 +15,15 @@ export function ProjectOrgDetail() {
 
   useEffect(() => {
     if (!id) return;
-    api.get<OrganizationalProject>(`/team/projects/organizational/${id}`)
-      .then(setProject)
-      .catch(() => setNotFound(true))
-      .finally(() => setLoading(false));
+    let active = true;
+    setLoading(true);
+    setNotFound(false);
+    setProject(null);
+    api.get<OrganizationalProject>(`/team/projects/${id}`)
+      .then((data) => { if (active) setProject(data); })
+      .catch(() => { if (active) setNotFound(true); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [id]);
 
   if (loading) {
@@ -63,7 +68,7 @@ export function ProjectOrgDetail() {
             </motion.div>
 
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: 0.1 }} className="flex-1">
-              <p className="text-sm uppercase tracking-[0.22em] text-primary mb-3">Organizational Project</p>
+              <p className="text-sm uppercase tracking-[0.22em] text-primary mb-3">{project.is_organizational ? 'Organizational project' : 'Team member project'}</p>
               <h1 className="text-4xl font-bold mb-4">{project.title}</h1>
 
               {project.tech_stack.length > 0 && (

@@ -64,7 +64,7 @@ async function parseError(res: Response): Promise<Error> {
   return new Error(err.detail ?? 'Request failed');
 }
 
-async function request<T>(path: string, options: RequestInit = {}, retried = false): Promise<T> {
+async function request<T>(path: string, options: RequestInit = {}, retried = false, responseType: 'json' | 'blob' = 'json'): Promise<T> {
   const token = getToken();
   const res = await fetch(`${BASE}${path}`, {
     ...options,
@@ -78,7 +78,7 @@ async function request<T>(path: string, options: RequestInit = {}, retried = fal
   if (res.status === 401 && !retried && shouldAttemptRefresh(path)) {
     const refreshed = await refreshAccessToken();
     if (refreshed) {
-      return request<T>(path, options, true);
+      return request<T>(path, options, true, responseType);
     }
     clearStoredAuth();
     throw new Error('Session expired. Please sign in again.');
@@ -88,6 +88,7 @@ async function request<T>(path: string, options: RequestInit = {}, retried = fal
     throw await parseError(res);
   }
   if (res.status === 204) return undefined as T;
+  if (responseType === 'blob') return res.blob() as Promise<T>;
   return res.json();
 }
 
@@ -121,8 +122,10 @@ async function requestForm<T>(path: string, body: FormData, options: RequestInit
 
 export const api = {
   get: <T>(path: string) => request<T>(path),
+  getBlob: (path: string) => request<Blob>(path, {}, false, 'blob'),
   post: <T>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) }),
   postForm: <T>(path: string, body: FormData) => requestForm<T>(path, body, { method: 'POST' }),
   patch: <T>(path: string, body: unknown) => request<T>(path, { method: 'PATCH', body: JSON.stringify(body) }),
+  put: <T>(path: string, body: unknown) => request<T>(path, { method: 'PUT', body: JSON.stringify(body) }),
   delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
 };

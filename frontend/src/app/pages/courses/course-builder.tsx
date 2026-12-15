@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
@@ -24,11 +24,16 @@ import {
 } from '../../components/ui/select';
 import { Switch } from '../../components/ui/switch';
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter,
 } from '../../components/ui/dialog';
 import { MultiSelectPicker } from '../../components/ui/multi-select-picker';
 import { cn } from '../../components/ui/utils';
 import { api } from '../../utils/api';
+import { AssignmentReview } from '../../components/course/AssignmentReview';
+import { CourseGradebook } from '../../components/course/CourseGradebook';
+import { CourseCohorts } from '../../components/course/CourseCohorts';
+import { LessonDiscussion } from '../../components/course/LessonDiscussion';
+import type { RubricCriterion } from '../../components/course/AssignmentAttachments';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -45,6 +50,8 @@ interface Assessment {
   id: string; lesson_id: string; assessment_type: AssessmentType; title: string;
   description?: string; instructions?: string; is_mandatory: boolean;
   passing_score?: number; time_limit_minutes?: number; time_per_question_seconds?: number;
+  max_attempts?: number | null;
+  rubric?: RubricCriterion[];
   order_index: number; questions: QuizQuestion[];
 }
 interface ContentBlock {
@@ -441,21 +448,39 @@ function AssessmentSection({ assessments, onAdd, onDelete, onAddQuestion, onDele
   const [mandatory, setMandatory] = useState(true);
   const [timeLimitMinutes, setTimeLimitMinutes] = useState('');
   const [timePerQuestion, setTimePerQuestion] = useState('');
+  const [maxAttempts, setMaxAttempts] = useState('');
   const [saving, setSaving] = useState(false);
   const [titleError, setTitleError] = useState(false);
+  const [assessmentType, setAssessmentType] = useState<AssessmentType>('quiz');
+  const [assignmentInstructions, setAssignmentInstructions] = useState('');
+  const [saveError, setSaveError] = useState('');
 
   const handleAdd = async () => {
     if (!title.trim()) { setTitleError(true); return; }
     setSaving(true);
-    await onAdd({
-      assessment_type: 'quiz', title,
-      passing_score: Number(passing),
-      is_mandatory: mandatory,
-      time_limit_minutes: timeLimitMinutes ? Number(timeLimitMinutes) : undefined,
-      time_per_question_seconds: timePerQuestion ? Number(timePerQuestion) : undefined,
-      order_index: assessments.length,
-    });
-    setSaving(false);
+    setSaveError('');
+    try {
+      await onAdd({
+        assessment_type: assessmentType, title: title.trim(),
+        instructions: assessmentType === 'quiz' ? undefined : assignmentInstructions.trim(),
+        passing_score: Number(passing),
+        is_mandatory: mandatory,
+        ...(assessmentType === 'quiz' ? {
+          time_limit_minutes: timeLimitMinutes ? Number(timeLimitMinutes) : undefined,
+          time_per_question_seconds: timePerQuestion ? Number(timePerQuestion) : undefined,
+          max_attempts: maxAttempts ? Number(maxAttempts) : null,
+        } : {}),
+        order_index: assessments.length,
+      });
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Unable to save assessment.');
+      return;
+    } finally {
+      setSaving(false);
+    }
+    setAssessmentType('quiz');
+    setAssignmentInstructions('');
+    setMaxAttempts('');
     setTitle(''); setPassing('70'); setMandatory(true); setTimeLimitMinutes(''); setTimePerQuestion(''); setAdding(false); setTitleError(false);
   };
 
@@ -481,12 +506,14 @@ function AssessmentSection({ assessments, onAdd, onDelete, onAddQuestion, onDele
                   {a.passing_score != null && <span className="text-xs bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded">Pass: {a.passing_score}%</span>}
                   {a.time_limit_minutes && <span className="text-xs bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded">{a.time_limit_minutes}min</span>}
                   {a.time_per_question_seconds && <span className="text-xs bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded">{a.time_per_question_seconds}s/q</span>}
+                  {a.max_attempts != null && <span className="text-xs bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded">{a.max_attempts} attempts max</span>}
                 </div>
                 <button onClick={() => onDelete(a.id)} className="text-gray-400 hover:text-red-500">
                   <Trash2 className="size-3.5" />
                 </button>
               </div>
               <div className="p-3">
+                {a.assessment_type !== 'quiz' && <AssignmentReview assessmentId={a.id} initialRubric={a.rubric} />}
                 {a.assessment_type === 'quiz' && (
                   <QuizBuilder
                     assessment={a}
@@ -501,8 +528,18 @@ function AssessmentSection({ assessments, onAdd, onDelete, onAddQuestion, onDele
 
           {adding ? (
             <div className="border rounded-lg p-3 bg-gray-50 space-y-2">
-              <Input value={title} onChange={e => { setTitle(e.target.value); setTitleError(false); }} placeholder="Quiz title" className={cn('text-sm h-8', titleError && 'border-red-500 focus-visible:ring-red-500')} />
-              {titleError && <p className="text-xs text-red-500 -mt-1">Quiz title is required.</p>}
+              <label className="block text-sm">Assessment type
+                <select className="ml-2 rounded border px-2 py-1" value={assessmentType} onChange={(event) => setAssessmentType(event.target.value as AssessmentType)}>
+                  <option value="quiz">Quiz</option>
+                  <option value="assignment">Assignment</option>
+                  <option value="project">Project</option>
+                </select>
+              </label>
+              <Input aria-label="Assessment title" value={title} onChange={e => { setTitle(e.target.value); setTitleError(false); }} placeholder="Assessment title" className={cn('text-sm h-8', titleError && 'border-red-500 focus-visible:ring-red-500')} />
+              {titleError && <p className="text-xs text-red-500 -mt-1">Assessment title is required.</p>}
+              {assessmentType !== 'quiz' && <label className="block text-sm">Instructions
+                <Textarea value={assignmentInstructions} onChange={(event) => setAssignmentInstructions(event.target.value)} />
+              </label>}
               <div className="grid grid-cols-2 gap-2">
                 <div className="flex items-center gap-1.5">
                   <Label className="text-xs shrink-0">Passing %</Label>
@@ -512,17 +549,22 @@ function AssessmentSection({ assessments, onAdd, onDelete, onAddQuestion, onDele
                   <Switch checked={mandatory} onCheckedChange={setMandatory} />
                   <Label className="text-xs">Mandatory</Label>
                 </div>
-                <div className="flex items-center gap-1.5">
+                {assessmentType === 'quiz' && <><div className="flex items-center gap-1.5">
                   <Label className="text-xs shrink-0">Quiz limit (min)</Label>
                   <Input type="number" min={0} value={timeLimitMinutes} onChange={e => setTimeLimitMinutes(e.target.value)} placeholder="—" className="w-14 text-xs h-7" />
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Label className="text-xs shrink-0">Per question (sec)</Label>
                   <Input type="number" min={0} value={timePerQuestion} onChange={e => setTimePerQuestion(e.target.value)} placeholder="—" className="w-14 text-xs h-7" />
-                </div>
+                </div></>}
               </div>
+              {assessmentType === 'quiz' && <Label className="flex items-center gap-2 text-xs">
+                Attempt limit
+                <Input type="number" min={1} max={100} value={maxAttempts} onChange={(event) => setMaxAttempts(event.target.value)} placeholder="Unlimited" className="w-24 text-xs h-7" />
+              </Label>}
+              {saveError && <p role="alert" className="text-sm text-destructive">{saveError}</p>}
               <div className="flex gap-2">
-                <Button size="sm" onClick={handleAdd} disabled={saving} className="h-7 text-xs">
+                <Button size="sm" onClick={handleAdd} disabled={saving || (assessmentType === 'quiz' && maxAttempts !== '' && (!Number.isInteger(Number(maxAttempts)) || Number(maxAttempts) < 1 || Number(maxAttempts) > 100))} className="h-7 text-xs">
                   {saving ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />} Save
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => setAdding(false)} className="h-7 text-xs">Cancel</Button>
@@ -530,7 +572,7 @@ function AssessmentSection({ assessments, onAdd, onDelete, onAddQuestion, onDele
             </div>
           ) : (
             <Button variant="outline" size="sm" className="w-full text-xs h-7 border-dashed" onClick={() => setAdding(true)}>
-              <Plus className="size-3" /> Add Quiz
+              <Plus className="size-3" /> Add Assessment
             </Button>
           )}
         </div>
@@ -542,6 +584,8 @@ function AssessmentSection({ assessments, onAdd, onDelete, onAddQuestion, onDele
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export function CourseBuilder() {
+  const [searchParams] = useSearchParams();
+  const inboxLessonId = searchParams.get('view') === 'discussion' ? searchParams.get('lesson') : null;
   const { courseId } = useParams<{ courseId: string }>();
   const navigate = useNavigate();
 
@@ -550,10 +594,13 @@ export function CourseBuilder() {
   const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
+  const [discussionLessonId, setDiscussionLessonId] = useState<string | null>(null);
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set());
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [gradebookOpen, setGradebookOpen] = useState(() => searchParams.get('view') === 'gradebook');
+  const [cohortsOpen, setCohortsOpen] = useState(false);
 
   // New section / lesson forms state
   const [addingSectionTitle, setAddingSectionTitle] = useState('');
@@ -632,6 +679,16 @@ export function CourseBuilder() {
     }
     return null;
   })();
+
+  useEffect(() => {
+    if (!course || !inboxLessonId) return;
+    function hasLesson(sections: Section[]): boolean {
+      return sections.some((section) => section.lessons.some((lesson) => lesson.id === inboxLessonId) ||
+        hasLesson(section.sub_sections ?? []));
+    }
+    if (hasLesson(course.sections)) setDiscussionLessonId(inboxLessonId);
+  }, [courseId, Boolean(course), inboxLessonId]);
+
 
   // ── Lesson mutators ──────────────────────────────────────────────────────────
   const updateLesson = useCallback(async (lessonId: string, patch: Partial<Lesson>) => {
@@ -897,8 +954,8 @@ export function CourseBuilder() {
     <div className="flex flex-col h-screen bg-gray-50 overflow-hidden">
       {/* ── Header ── */}
       <header className="flex items-center gap-3 px-4 h-14 bg-white border-b shrink-0 z-10">
-        <Button variant="ghost" size="sm" onClick={() => navigate('/admin')} className="gap-1.5 text-sm shrink-0">
-          <ChevronLeft className="size-4" /> Back to Admin
+        <Button variant="ghost" size="sm" onClick={() => navigate('/admin/courses/teaching')} className="gap-1.5 text-sm shrink-0">
+          <ChevronLeft className="size-4" /> Teaching courses
         </Button>
 
         <div className="flex-1 min-w-0">
@@ -911,6 +968,8 @@ export function CourseBuilder() {
         </div>
 
         <div className="flex items-center gap-3 shrink-0">
+          <Button variant="outline" size="sm" onClick={() => setGradebookOpen(true)}>Gradebook</Button>
+          <Button variant="outline" size="sm" onClick={() => setCohortsOpen(true)}>Cohorts</Button>
           <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium', course.is_published ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700')}>
             {course.is_published ? 'Published' : 'Draft'}
           </span>
@@ -1216,6 +1275,7 @@ export function CourseBuilder() {
                 onDeleteQuestion={(aId, qId) => deleteQuestion(aId, qId)}
                 onUpdateQuestion={updateQuestion}
               />
+              <Button size="sm" variant="outline" onClick={() => setDiscussionLessonId(selectedLesson.id)}>Open lesson discussion</Button>
             </motion.div>
           )}
         </main>
@@ -1357,6 +1417,16 @@ export function CourseBuilder() {
       </div>
 
       {/* ── Course Settings Dialog ── */}
+      <CourseGradebook courseId={course.id} open={gradebookOpen} onOpenChange={setGradebookOpen} />
+      <Dialog open={Boolean(discussionLessonId)} onOpenChange={(open) => { if (!open) setDiscussionLessonId(null); }}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+          <DialogHeader><DialogTitle>Lesson discussion</DialogTitle>
+            <DialogDescription>Read replies, mention participants, and moderate the thread.</DialogDescription>
+          </DialogHeader>
+          {discussionLessonId && <LessonDiscussion key={discussionLessonId} courseId={course.id} lessonId={discussionLessonId} />}
+        </DialogContent>
+      </Dialog>
+      <CourseCohorts courseId={course.id} open={cohortsOpen} onOpenChange={setCohortsOpen} />
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
         <DialogContent className="max-w-xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>

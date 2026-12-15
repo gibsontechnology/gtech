@@ -1,5 +1,8 @@
 import { useState, useMemo, useEffect } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
+import { LearningRecommendations } from '../../components/course/LearningRecommendations';
+import { LearnerCohorts } from '../../components/course/CourseCohorts';
+import { DiscussionInbox } from '../../components/course/DiscussionInbox';
 import { motion } from 'motion/react';
 import {
   Search, Award, BookOpen, Clock, Download, ExternalLink,
@@ -127,6 +130,7 @@ function CourseCard({ enrollment }: { enrollment: Enrollment }) {
   const stored = getEnrollment(enrollment.course_id);
   const resumeId = stored?.last_accessed_lesson_id;
   const done = enrollment.status === 'completed';
+  const withdrawn = enrollment.status === 'dropped';
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
@@ -167,7 +171,7 @@ function CourseCard({ enrollment }: { enrollment: Enrollment }) {
           {/* Progress bar */}
           <div className="mt-auto">
             <div className="flex justify-between text-xs text-black/40 mb-1">
-              <span>{done ? 'Completed' : `${enrollment.progress_percent}% complete`}</span>
+              <span>{withdrawn ? 'Withdrawn' : done ? 'Completed' : `${enrollment.progress_percent}% complete`}</span>
               {enrollment.course.estimated_hours && (
                 <span className="flex items-center gap-0.5"><Clock className="w-3 h-3" />{enrollment.course.estimated_hours}h</span>
               )}
@@ -178,7 +182,7 @@ function CourseCard({ enrollment }: { enrollment: Enrollment }) {
                 style={{ width: `${enrollment.progress_percent}%` }}
               />
             </div>
-            <Button
+            {!withdrawn && <Button
               size="sm"
               variant={done ? 'outline' : 'default'}
               className="w-full"
@@ -188,7 +192,7 @@ function CourseCard({ enrollment }: { enrollment: Enrollment }) {
               )}
             >
               {done ? 'Review Course' : 'Continue'}
-            </Button>
+            </Button>}
           </div>
         </div>
       </GlassCard>
@@ -284,13 +288,13 @@ export function MyLearning() {
   // Most recently enrolled active course for "Continue Learning"
   const continueCourse = useMemo(() => {
     return [...enrollments]
-      .filter((e) => e.status !== 'completed')
+      .filter((e) => e.status === 'active')
       .sort((a, b) => new Date(b.enrolled_at).getTime() - new Date(a.enrolled_at).getTime())[0] ?? null;
   }, [enrollments]);
 
   const filteredEnrollments = useMemo(() => {
     let list = [...enrollments];
-    if (tab === 'inprogress') list = list.filter((e) => e.status !== 'completed');
+    if (tab === 'inprogress') list = list.filter((e) => e.status === 'active');
     if (tab === 'completed') list = list.filter((e) => e.status === 'completed');
     if (search) list = list.filter((e) => e.course.title.toLowerCase().includes(search.toLowerCase()));
     if (sort === 'recent') list.sort((a, b) => new Date(b.enrolled_at).getTime() - new Date(a.enrolled_at).getTime());
@@ -307,7 +311,7 @@ export function MyLearning() {
 
   const TABS: { id: Tab; label: string; count?: number }[] = [
     { id: 'all', label: 'All Courses', count: enrollments.length },
-    { id: 'inprogress', label: 'In Progress', count: enrollments.filter((e) => e.status !== 'completed').length },
+    { id: 'inprogress', label: 'In Progress', count: enrollments.filter((e) => e.status === 'active').length },
     { id: 'completed', label: 'Completed', count: completedCount },
     { id: 'certificates', label: 'Certificates', count: certificates.length },
     { id: 'badges', label: 'Badges', count: badges.length },
@@ -322,6 +326,7 @@ export function MyLearning() {
           <div className="flex items-start justify-between mb-8">
             <div>
               <h1 className="text-4xl mb-1">My Learning</h1>
+              <Link className="text-sm font-medium underline" to="/courses/paths">My learning paths</Link>
               <p className="text-black/50">
                 {user?.full_name ? `Welcome back, ${user.full_name.split(' ')[0]}!` : 'Welcome back!'}{' '}
                 {enrollments.length > 0
@@ -345,6 +350,9 @@ export function MyLearning() {
           )}
 
           {/* ── Continue Learning ── */}
+          {tab === 'all' && <LearningRecommendations key={user?.id} />}
+          {tab === 'all' && <LearnerCohorts key={user?.id} />}
+          {tab === 'all' && <DiscussionInbox key={user?.id} />}
           {continueCourse && tab === 'all' && (
             <div className="mb-8">
               <div className="flex items-center gap-2 mb-3">
