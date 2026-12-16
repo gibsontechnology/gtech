@@ -30,6 +30,11 @@ import { MultiSelectPicker } from '../../components/ui/multi-select-picker';
 import { cn } from '../../components/ui/utils';
 import { api } from '../../utils/api';
 import { AssignmentReview } from '../../components/course/AssignmentReview';
+import { QuizManagement } from '../../components/course/QuizManagement';
+import { CertificateManagement } from '../../components/course/CertificateManagement';
+import { EditLessonAccessibility } from '../../components/course/LessonAccessibility';
+import { downloadFile } from '../../components/store-downloads';
+import { LessonPublication } from '../../components/course/LessonPublication';
 import { CourseGradebook } from '../../components/course/CourseGradebook';
 import { CourseCohorts } from '../../components/course/CourseCohorts';
 import { LessonDiscussion } from '../../components/course/LessonDiscussion';
@@ -45,12 +50,14 @@ interface QuizQuestion {
   id: string; assessment_id: string; question_text: string;
   options: string[]; correct_answer_index: number; correct_answer_indices?: number[];
   is_multi_select: boolean; explanation?: string; order_index: number;
+  max_points?: number; partial_credit?: boolean;
 }
 interface Assessment {
   id: string; lesson_id: string; assessment_type: AssessmentType; title: string;
   description?: string; instructions?: string; is_mandatory: boolean;
   passing_score?: number; time_limit_minutes?: number; time_per_question_seconds?: number;
   max_attempts?: number | null;
+  question_pool_size?: number;
   rubric?: RubricCriterion[];
   order_index: number; questions: QuizQuestion[];
 }
@@ -72,6 +79,8 @@ interface Section {
 interface CourseDetail {
   id: string; title: string; slug: string; description?: string; short_description?: string;
   thumbnail_url?: string; level: string; price: number; is_free: boolean; is_published: boolean;
+  tutor_enabled?: boolean;
+  offline_notes_enabled?: boolean;
   is_private: boolean;
   estimated_hours?: number; tags?: string; instructor_name?: string; sections: Section[];
   prerequisite_course_ids?: string[];
@@ -185,6 +194,7 @@ interface QuizBuilderProps {
   onUpdateQuestion: (qId: string, patch: Partial<QuizQuestion>) => Promise<void>;
 }
 function QuizBuilder({ assessment, onAddQuestion, onDeleteQuestion, onUpdateQuestion }: QuizBuilderProps) {
+  const { courseId = '' } = useParams();
   const [adding, setAdding] = useState(false);
   const [qText, setQText] = useState('');
   const [opts, setOpts] = useState(['', '', '', '']);
@@ -192,8 +202,11 @@ function QuizBuilder({ assessment, onAddQuestion, onDeleteQuestion, onUpdateQues
   const [isMulti, setIsMulti] = useState(false);
   const [explanation, setExplanation] = useState('');
   const [saving, setSaving] = useState(false);
+  const [points, setPoints] = useState('1');
+  const [partial, setPartial] = useState(false);
+  const [error, setError] = useState('');
 
-  const resetForm = () => { setQText(''); setOpts(['', '', '', '']); setCorrect([0]); setIsMulti(false); setExplanation(''); setAdding(false); };
+  const resetForm = () => { setQText(''); setOpts(['', '', '', '']); setCorrect([0]); setIsMulti(false); setExplanation(''); setPoints('1'); setPartial(false); setError(''); setAdding(false); };
 
   const toggleCorrect = (idx: number) => {
     if (isMulti) {
@@ -204,23 +217,31 @@ function QuizBuilder({ assessment, onAddQuestion, onDeleteQuestion, onUpdateQues
   };
 
   const handleSave = async () => {
-    if (!qText.trim() || opts.some(o => !o.trim())) return;
+    if (!qText.trim() || opts.some(o => !o.trim()) || !correct.length || !Number.isInteger(Number(points)) || Number(points) < 1 || Number(points) > 100) {
+      setError('Enter the question, all options, correct answers, and a point value from 1 to 100.');
+      return;
+    }
     setSaving(true);
-    await onAddQuestion({
+    setError('');
+    try { await onAddQuestion({
       question_text: qText,
       options: opts,
       correct_answer_index: correct[0] ?? 0,
       correct_answer_indices: isMulti ? correct : undefined,
       is_multi_select: isMulti,
+      max_points: Number(points),
+      partial_credit: isMulti && partial,
       explanation,
       order_index: assessment.questions.length,
-    });
-    setSaving(false);
-    resetForm();
+    }); resetForm(); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : 'Unable to save question.'); }
+    finally { setSaving(false); }
   };
 
   return (
     <div className="space-y-3">
+      <QuizManagement assessmentId={assessment.id} courseId={courseId}
+        poolSize={assessment.question_pool_size} bankSize={assessment.questions.length} />
       {assessment.questions.map((q, qi) => (
         <div key={q.id} className="border rounded-lg p-3 bg-white shadow-sm">
           <div className="flex items-start justify-between gap-2 mb-2">
@@ -231,10 +252,30 @@ function QuizBuilder({ assessment, onAddQuestion, onDeleteQuestion, onUpdateQues
           </div>
           <div className="grid grid-cols-2 gap-1.5">
             {(q.options ?? []).map((opt, oi) => (
-              <div key={oi} className={cn('text-xs px-2 py-1.5 rounded border', oi === q.correct_answer_index ? 'bg-green-50 border-green-300 text-green-800 font-medium' : 'bg-gray-50 border-gray-200')}>
+              <div key={oi} className={cn('text-xs px-2 py-1.5 rounded border', (q.is_multi_select ? q.correct_answer_indices?.includes(oi) : oi === q.correct_answer_index) ? 'bg-green-50 border-green-300 text-green-800 font-medium' : 'bg-gray-50 border-gray-200')}>
                 <span className="font-semibold mr-1">{String.fromCharCode(65 + oi)}.</span>{opt}
               </div>
             ))}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
+            {(q.max_points ?? 1) === 1 && !q.partial_credit && <Button size="sm" variant="outline" onClick={async () => {
+              try { downloadFile(await api.getBlob(`/courses/questions/${q.id}/qti`), `question-${q.id}.xml`); }
+              catch (failure) { setError(failure instanceof Error ? failure.message : 'Unable to export this question.'); }
+            }}>Export QTI item</Button>}
+            <label>Points <Input className="inline-block w-20" type="number" min={1} max={100}
+              defaultValue={q.max_points ?? 1} onBlur={async (event) => {
+                const target = event.currentTarget;
+                const value = Number(target.value);
+                if (value === (q.max_points ?? 1) || !target.checkValidity()) return;
+                try { await onUpdateQuestion(q.id, { max_points: value }); }
+                catch (failure) { target.value = String(q.max_points ?? 1); setError(failure instanceof Error ? failure.message : 'Unable to update points.'); }
+              }} /></label>
+            {q.is_multi_select && <label className="flex items-center gap-1">
+              <input type="checkbox" checked={Boolean(q.partial_credit)} onChange={async (event) => {
+                try { await onUpdateQuestion(q.id, { partial_credit: event.target.checked }); }
+                catch (failure) { setError(failure instanceof Error ? failure.message : 'Unable to update grading.'); }
+              }} /> Partial credit
+            </label>}
           </div>
           {q.explanation && <p className="text-xs text-gray-500 mt-1.5 italic">Explanation: {q.explanation}</p>}
         </div>
@@ -267,6 +308,10 @@ function QuizBuilder({ assessment, onAddQuestion, onDeleteQuestion, onUpdateQues
             </div>
           </div>
           <Input value={explanation} onChange={e => setExplanation(e.target.value)} placeholder="Explanation (optional)" className="text-xs h-7" />
+          <label className="text-xs">Points <Input className="inline-block w-20" type="number" min={1} max={100}
+            value={points} onChange={event => setPoints(event.target.value)} /></label>
+          {isMulti && <label className="flex items-center gap-2 text-xs"><input type="checkbox"
+            checked={partial} onChange={event => setPartial(event.target.checked)} /> Award partial credit</label>}
           <div className="flex gap-2">
             <Button size="sm" onClick={handleSave} disabled={saving} className="h-7 text-xs">
               {saving ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />} Save
@@ -279,6 +324,7 @@ function QuizBuilder({ assessment, onAddQuestion, onDeleteQuestion, onUpdateQues
           <Plus className="size-3" /> Add Question
         </Button>
       )}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </div>
   );
 }
@@ -599,6 +645,10 @@ export function CourseBuilder() {
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [tutorSaving, setTutorSaving] = useState(false);
+  const [tutorError, setTutorError] = useState('');
+  const [notesSaving, setNotesSaving] = useState(false);
+  const [notesError, setNotesError] = useState('');
   const [gradebookOpen, setGradebookOpen] = useState(() => searchParams.get('view') === 'gradebook');
   const [cohortsOpen, setCohortsOpen] = useState(false);
 
@@ -879,7 +929,18 @@ export function CourseBuilder() {
   }, []);
 
   const updateQuestion = useCallback(async (questionId: string, patch: Partial<QuizQuestion>) => {
-    await api.patch<QuizQuestion>(`/courses/questions/${questionId}`, patch);
+    const updated = await api.patch<QuizQuestion>(`/courses/questions/${questionId}`, patch);
+    const replace = (section: Section): Section => ({
+      ...section,
+      lessons: section.lessons.map(lesson => ({
+        ...lesson,
+        assessments: lesson.assessments?.map(assessment => ({
+          ...assessment, questions: assessment.questions.map(question => question.id === questionId ? updated : question),
+        })),
+      })),
+      sub_sections: section.sub_sections?.map(replace),
+    });
+    setCourse(current => current ? { ...current, sections: current.sections.map(replace) } : current);
     flashSaved();
   }, [flashSaved]);
 
@@ -1266,6 +1327,8 @@ export function CourseBuilder() {
               )}
 
               {/* ── Assessments ── */}
+              <EditLessonAccessibility key={selectedLesson.id} lessonId={selectedLesson.id} />
+              <LessonPublication key={selectedLesson.id} lessonId={selectedLesson.id} />
               <AssessmentSection
                 lessonId={selectedLesson.id}
                 assessments={selectedLesson.assessments ?? []}
@@ -1433,6 +1496,39 @@ export function CourseBuilder() {
             <DialogTitle>Course Settings</DialogTitle>
           </DialogHeader>
           <div className="grid grid-cols-2 gap-4 py-2">
+            <div className="col-span-2 space-y-1">
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={course.tutor_enabled !== false} disabled={tutorSaving} onChange={async (event) => {
+                  const tutor_enabled = event.currentTarget.checked;
+                  setTutorSaving(true);
+                  setTutorError('');
+                  try {
+                    await api.put(`/courses/${course.id}/ai/settings`, { tutor_enabled });
+                    setCourse(current => current ? { ...current, tutor_enabled } : current);
+                  } catch (failure) {
+                    setTutorError(failure instanceof Error ? failure.message : 'Unable to save tutor settings.');
+                  } finally { setTutorSaving(false); }
+                }} /> Enable the course AI tutor
+              </label>
+              <p className="text-xs text-black/60">The tutor uses course PDFs and includes page references when available.</p>
+              {tutorError && <p role="alert" className="text-xs text-destructive">{tutorError}</p>}
+            </div>
+            <CertificateManagement courseId={course.id} />
+            <div className="col-span-2 space-y-1">
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox"
+                checked={Boolean(course.offline_notes_enabled)} disabled={notesSaving} onChange={async event => {
+                  const enabled = event.currentTarget.checked;
+                  setNotesSaving(true);
+                  setNotesError('');
+                  try {
+                    await api.put(`/courses/admin/${course.id}/offline-notes`, { enabled });
+                    setCourse(current => current ? { ...current, offline_notes_enabled: enabled } : current);
+                  } catch (failure) {
+                    setNotesError(failure instanceof Error ? failure.message : 'Unable to update offline notes.');
+                  } finally { setNotesSaving(false); }
+                }} /> Allow enrolled learners to download lesson notes</label>
+              {notesError && <p role="alert" className="text-xs text-destructive">{notesError}</p>}
+            </div>
             <div className="col-span-2 space-y-1">
               <Label className="text-xs">Title</Label>
               <Input value={settingsForm.title} onChange={e => setSettingsForm(f => ({ ...f, title: e.target.value }))} />

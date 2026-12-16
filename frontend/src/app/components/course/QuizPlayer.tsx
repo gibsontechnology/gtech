@@ -11,6 +11,8 @@ interface QuizQuestion {
   question_text: string;
   options: string[];
   is_multi_select: boolean;
+  max_points?: number;
+  partial_credit?: boolean;
   order_index: number;
 }
 
@@ -25,6 +27,7 @@ interface Assessment {
   passing_score?: number;
   time_limit_minutes?: number;
   time_per_question_seconds?: number;
+  question_pool_size?: number;
   order_index: number;
   questions: QuizQuestion[];
 }
@@ -42,6 +45,8 @@ interface QuizSubmitResponse {
     your_answer?: string;
     correct_answer: string;
     correct: boolean;
+    earned_points?: number;
+    max_points?: number;
     explanation: string;
   }>;
   submitted_at: string;
@@ -415,7 +420,10 @@ function TimedQuizPlayer({ assessment, onComplete }: QuizPlayerProps) {
       {assessment.instructions && <p className="text-sm">{assessment.instructions}</p>}
       {Boolean(assessment.time_limit_minutes) && <p className="text-sm">Quiz time limit: {assessment.time_limit_minutes} min</p>}
       {Boolean(assessment.time_per_question_seconds) && <p className="text-sm">Question time limit: {assessment.time_per_question_seconds} sec</p>}
-      <p className="text-sm text-black/60">Time continues if you leave the page. You can resume where you left off, and submitted answers are locked.</p>
+      {Boolean(assessment.question_pool_size) && <p className="text-sm">{assessment.question_pool_size} questions are drawn for each attempt.</p>}
+      <p className="text-sm text-black/60">You can resume where you left off, and submitted answers are locked.
+        {(assessment.time_limit_minutes || assessment.time_per_question_seconds) ? ' Timing continues when you leave the page.' : ''}
+      </p>
       {errorMessage}
       <Button disabled={busy} onClick={() => void loadSession(sessionPath, {})}>Start or resume quiz</Button>
     </div>;
@@ -438,6 +446,8 @@ function TimedQuizPlayer({ assessment, onComplete }: QuizPlayerProps) {
     </div>
     <fieldset className="space-y-2" disabled={busy || timeUp}>
       <legend className="mb-2 font-semibold">{question.question_text}</legend>
+      {Boolean(question.max_points && question.max_points > 1) && <p className="text-sm">{question.max_points} points</p>}
+      {question.partial_credit && <p className="text-sm">Partial credit is available. Incorrect selections reduce credit.</p>}
       {question.options.map((option, optionIndex) => <label key={optionIndex} className="flex items-center gap-3 rounded-lg border p-3 text-sm">
         <input type={question.is_multi_select ? 'checkbox' : 'radio'} name={`quiz-${assessment.id}-${question.id}`}
           checked={selection.includes(optionIndex)} onChange={() => select(optionIndex)} />
@@ -459,7 +469,7 @@ function TimedQuizPlayer({ assessment, onComplete }: QuizPlayerProps) {
 
 export function QuizPlayer(props: QuizPlayerProps) {
   const { assessment } = props;
-  if (assessment.time_limit_minutes || assessment.time_per_question_seconds) {
+  if (assessment.time_limit_minutes || assessment.time_per_question_seconds || assessment.question_pool_size) {
     return <TimedQuizPlayer {...props} />;
   }
   return <UntimedQuizPlayer {...props} />;

@@ -84,6 +84,8 @@ import { TeamAdminTab } from '../components/admin-team-tab';
 import { AssignmentReview } from '../components/course/AssignmentReview';
 import type { RubricCriterion } from '../components/course/AssignmentAttachments';
 import { AdminOrdersTab } from '../components/admin-orders-tab';
+import { ProductVariantsAdmin, ShippingRatesAdmin } from '../components/store-configuration';
+import { StorePromotionsAdmin } from '../components/store-promotions-admin';
 
 type Tab = 'dashboard' | 'projects' | 'products' | 'orders' | 'courses' | 'skills' | 'gallery' | 'partners' | 'businesses' | 'support' | 'testimonials' | 'blog' | 'forms' | 'roles' | 'ai_docs' | 'team' | 'users';
 
@@ -2625,7 +2627,9 @@ export function Admin() {
       api.get<Experience[]>('/portfolio/experience'),
       api.get<Education[]>('/portfolio/education'),
       api.get<Certification[]>('/portfolio/certifications'),
-      api.get<Product[]>('/ecommerce/products?limit=200'),
+      user?.is_admin || hp('manage_ecommerce')
+        ? api.get<Product[]>('/ecommerce/admin/products?limit=200')
+        : Promise.resolve([] as Product[]),
     ]);
 
     const failures: string[] = [];
@@ -2751,8 +2755,29 @@ export function Admin() {
       .catch(() => {});
   }, [isAuthenticated, user?.is_admin]);
 
-  if (!isAuthenticated) {
-    return null;
+  const refreshCourseDetail = async (courseId: string) => {
+    const detail = await api.get<Course>(`/courses/admin/${courseId}`);
+    setSelectedCourse(detail);
+    setSelectedLessonId(null);
+  };
+
+  useEffect(() => {
+    if (!builderCourseId || !user?.is_admin) return;
+    setActiveTab('courses');
+    setError('');
+    refreshCourseDetail(builderCourseId).catch((err: any) => {
+      setError(err?.message || 'Failed to open course builder.');
+    });
+  }, [builderCourseId, user?.is_admin]);
+
+  if (!isAuthenticated) return null;
+
+  if (!user?.is_admin && hp('manage_ecommerce')) {
+    return <main className="mx-auto max-w-7xl px-4 pb-20 pt-24 sm:px-6 lg:px-8">
+      <AdminOrdersTab />
+      <ShippingRatesAdmin />
+      <StorePromotionsAdmin products={products} />
+    </main>;
   }
 
   if (!user?.is_admin) {
@@ -2770,21 +2795,6 @@ export function Admin() {
       </div>
     );
   }
-
-  const refreshCourseDetail = async (courseId: string) => {
-    const detail = await api.get<Course>(`/courses/admin/${courseId}`);
-    setSelectedCourse(detail);
-    setSelectedLessonId(null);
-  };
-
-  useEffect(() => {
-    if (!builderCourseId || !user?.is_admin) return;
-    setActiveTab('courses');
-    setError('');
-    refreshCourseDetail(builderCourseId).catch((err: any) => {
-      setError(err?.message || 'Failed to open course builder.');
-    });
-  }, [builderCourseId, user?.is_admin]);
 
   // ── Project handlers ──────────────────────────────────────────────────────
   const handleCreateProject = () => setProjectModal({ open: true, mode: 'create', data: {} });
@@ -3455,7 +3465,9 @@ export function Admin() {
               />
             )}
 
-            {activeTab === 'orders' && <AdminOrdersTab />}
+            {activeTab === 'products' && <ProductVariantsAdmin products={products} />}
+            {activeTab === 'products' && <StorePromotionsAdmin products={products} />}
+            {activeTab === 'orders' && <><AdminOrdersTab /><ShippingRatesAdmin /></>}
 
             {activeTab === 'skills' && (
               <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>

@@ -11,6 +11,8 @@ import { StarRating as StarRatingWidget, RatingDistribution } from '../component
 import { Textarea } from '../components/ui/textarea';
 import { useCartStore } from '../store/cartStore';
 import { useAuthStore } from '../store/authStore';
+import { WishlistButton } from '../components/wishlist-button';
+import { RelatedProducts, useRecordProductView } from '../components/store-discovery';
 import { api } from '../utils/api';
 import { cn } from '../components/ui/utils';
 
@@ -28,6 +30,9 @@ interface Product {
   image_urls?: string[];
   in_stock: boolean;
   stock_quantity?: number;
+  has_variants?: boolean;
+  variant_start_price?: string | null;
+  variants?: { id: string; sku: string; title: string; price: string | null; stock_quantity: number }[];
   category?: { name: string };
 }
 
@@ -58,6 +63,10 @@ function StarRatingDisplay({ value, count }: { value: number; count: number }) {
 
 export function ProductDetail() {
   const { id } = useParams();
+  return <ProductPage key={id} id={id} />;
+}
+
+function ProductPage({ id }: { id?: string }) {
   const navigate = useNavigate();
   const { cart, fetchCart, addItem } = useCartStore();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated());
@@ -68,6 +77,7 @@ export function ProductDetail() {
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
   const [quantity, setQuantity] = useState(1);
+  const [variantId, setVariantId] = useState('');
   const [adding, setAdding] = useState(false);
   const [justAdded, setJustAdded] = useState(false);
   const [buyingNow, setBuyingNow] = useState(false);
@@ -77,17 +87,24 @@ export function ProductDetail() {
   const [ratingInput, setRatingInput] = useState(0);
   const [reviewInput, setReviewInput] = useState('');
   const [ratingSubmitting, setRatingSubmitting] = useState(false);
+  useRecordProductView(product?.id);
 
   const markFailed = (url: string) =>
     setFailedImages((prev) => new Set(prev).add(url));
 
   useEffect(() => {
+    if (!id) return;
+    let active = true;
+    setVariantId('');
+    setQuantity(1);
+    setJustAdded(false);
     api.get<Product>(`/ecommerce/products/${id}`)
-      .then(setProduct)
-      .catch(() => setError('Product not found.'))
-      .finally(() => setLoading(false));
+      .then((result) => { if (active) setProduct(result); })
+      .catch(() => { if (active) setError('Product not found.'); })
+      .finally(() => { if (active) setLoading(false); });
     api.get<RatingSummary>(`/ecommerce/products/${id}/ratings/summary`).then(setRatingSummary).catch(() => {});
     api.get<ProductRating[]>(`/ecommerce/products/${id}/ratings`).then(setReviews).catch(() => {});
+    return () => { active = false; };
   }, [id]);
 
   useEffect(() => {
@@ -147,21 +164,26 @@ export function ProductDetail() {
 
   const imageUrls = (product.image_urls?.length ? product.image_urls : product.image_url ? [product.image_url] : []);
   const currentImage = imageUrls[activeImageIndex];
-  const effectivePrice = Number(product.discounted_price ?? product.price);
-  const originalPrice = product.original_price != null ? Number(product.original_price) : null;
+  const variant = product.variants?.find((option) => option.id === variantId);
+  const effectivePrice = Number(variant
+    ? variant.price ?? product.discounted_price ?? product.price
+    : product.variant_start_price ?? product.discounted_price ?? product.price);
+  const originalPrice = !product.has_variants && product.original_price != null ? Number(product.original_price) : null;
+  const stock = Math.min(1000, product.has_variants ? variant?.stock_quantity ?? 0 : product.stock_quantity ?? 0);
+  const canBuy = product.in_stock && quantity <= stock;
   const discountPct = originalPrice && originalPrice > effectivePrice
     ? Math.round((1 - effectivePrice / originalPrice) * 100)
     : null;
 
   const cartItemCount = cart?.items.reduce((s, i) => s + i.quantity, 0) ?? 0;
-  const isInCart = cart?.items.some((i) => i.product_id === product.id) ?? false;
+  const isInCart = cart?.items.some((item) => item.product_id === product.id && (item.variant_id ?? '') === variantId) ?? false;
   const showCartActions = isInCart || justAdded;
 
   const handleAddToCart = async () => {
     if (!isAuthenticated) { navigate('/login'); return; }
     setAdding(true);
     try {
-      await addItem(product.id, quantity);
+      await addItem(product.id, quantity, variantId || undefined);
       setJustAdded(true);
     } catch (e: any) {
       setError(e.message ?? 'Failed to add to cart.');
@@ -174,7 +196,7 @@ export function ProductDetail() {
     if (!isAuthenticated) { navigate('/login'); return; }
     setBuyingNow(true);
     try {
-      await addItem(product.id, quantity);
+      await addItem(product.id, quantity, variantId || undefined);
       navigate('/store/checkout');
     } catch (e: any) {
       setError(e.message ?? 'Failed to add to cart.');
@@ -328,13 +350,14 @@ export function ProductDetail() {
                 <div className="flex items-start gap-2.5 text-sm">
                   <Truck className="w-4 h-4 text-black/50 mt-0.5 flex-shrink-0" />
                   <div>
-                    <span className="font-medium">FREE Delivery</span>
-                    <span className="text-black/50"> on eligible orders over $35</span>
+                    <span className="text-black/60">Delivery options at checkout</span>
                   </div>
                 </div>
                 <div className="flex items-center gap-2.5 text-sm">
                   <Package className="w-4 h-4 text-black/50 flex-shrink-0" />
-                  {product.in_stock ? (
+                  {product.has_variants && !variant && product.in_stock ? (
+                    <span>Select an option to check stock</span>
+                  ) : product.in_stock && stock > 0 ? (
                     <span className="font-semibold text-green-700">In Stock</span>
                   ) : (
                     <span className="font-semibold text-red-600">Out of Stock</span>
@@ -348,6 +371,19 @@ export function ProductDetail() {
 
               {/* Buy box */}
               <div className="py-5 space-y-3">
+                {product.has_variants && <label className="block text-sm font-medium">Product option
+                  <select className="mt-1 w-full rounded-lg border border-black/15 p-2"
+                    value={variantId} disabled={adding || buyingNow} onChange={(event) => {
+                      setVariantId(event.target.value);
+                      setQuantity(1);
+                      setJustAdded(false);
+                    }}>
+                    <option value="">Choose an option</option>
+                    {product.variants?.map((option) => <option key={option.id} value={option.id} disabled={!option.stock_quantity}>
+                      {option.title} ({option.sku}){option.stock_quantity ? '' : ' · Sold out'}
+                    </option>)}
+                  </select>
+                </label>}
                 {/* Quantity */}
                 <div className="flex items-center gap-3">
                   <span className="text-sm text-black/60 w-16">Quantity:</span>
@@ -368,6 +404,7 @@ export function ProductDetail() {
                       aria-label="Increase quantity"
                       title="Increase quantity"
                       onClick={() => setQuantity((q) => q + 1)}
+                      disabled={quantity >= stock}
                       className="w-9 h-9 flex items-center justify-center hover:bg-black/5 transition-colors"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -379,7 +416,7 @@ export function ProductDetail() {
                 <Button
                   size="lg"
                   className="w-full bg-amber-400 hover:bg-amber-500 text-black border-0 font-semibold shadow-sm"
-                  disabled={!product.in_stock || adding}
+                  disabled={!canBuy || adding || buyingNow}
                   onClick={handleAddToCart}
                 >
                   {adding ? (
@@ -394,11 +431,13 @@ export function ProductDetail() {
                   )}
                 </Button>
 
+                <WishlistButton productId={product.id} />
+
                 {/* Buy Now */}
                 <Button
                   size="lg"
                   className="w-full bg-primary hover:bg-primary/90 text-white font-semibold"
-                  disabled={!product.in_stock || buyingNow}
+                  disabled={!canBuy || buyingNow || adding}
                   onClick={handleBuyNow}
                 >
                   {buyingNow ? 'Processing…' : 'Buy Now'}
@@ -570,6 +609,7 @@ export function ProductDetail() {
             )}
           </div>
         )}
+        <RelatedProducts productId={product.id} />
       </div>
     </div>
   );

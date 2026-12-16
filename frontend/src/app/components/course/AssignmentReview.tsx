@@ -96,7 +96,20 @@ function SubmissionGrade({ submission, onSaved }: { submission: LearnerSubmissio
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [history, setHistory] = useState<Array<Omit<AssignmentSubmission, 'id' | 'status'>>>();
+  const [similarity, setSimilarity] = useState<{
+    comparable: boolean; compared: number; truncated: boolean;
+    matches: Array<{ id: string; revision: number; learner_name: string; percent: number }>;
+  }>();
+  const [checking, setChecking] = useState(false);
   const basePath = `/courses/assignment-submissions/${submission.id}`;
+
+  async function checkSimilarity() {
+    setChecking(true);
+    setError('');
+    try { setSimilarity(await api.get(`${basePath}/similarity?revision=${submission.revision}`)); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : 'Unable to check similarity.'); }
+    finally { setChecking(false); }
+  }
 
   async function loadHistory() {
     setError('');
@@ -132,6 +145,16 @@ function SubmissionGrade({ submission, onSaved }: { submission: LearnerSubmissio
     </div>
     {submission.submission_text && <p className="whitespace-pre-wrap break-words text-sm">{submission.submission_text}</p>}
     <AssignmentAttachments files={submission.attachments ?? []} submissionId={submission.id} />
+    <Button type="button" variant="outline" size="sm" disabled={checking} onClick={checkSimilarity}>Check text similarity</Button>
+    {similarity && <div className="space-y-1 rounded border p-3 text-sm" role="status">
+      {similarity.comparable ? <>
+        <p>Compared with {similarity.compared} other responses to this assessment{similarity.truncated ? ' among the 200 most recent' : ''}.</p>
+        <p>Shared wording can come from citations or the assignment prompt. Review matches before grading.</p>
+        {similarity.matches.length > 0 ? <ul className="list-inside list-disc">
+          {similarity.matches.map(match => <li key={match.id}>{match.learner_name}, revision {match.revision}: {match.percent}% shared wording</li>)}
+        </ul> : <p>No matches reached 30%.</p>}
+      </> : <p>Add at least 25 words of written response for comparison. Attachments are excluded.</p>}
+    </div>}
     {submission.status === 'passed' ? <>
       {rubric.length > 0 && <ul className="text-sm">{rubric.map((criterion, index) => <li key={index}>{criterion.title}: {submission.criterion_scores?.[index]} / {criterion.max_points}</li>)}</ul>}
       {submission.feedback && <p className="whitespace-pre-wrap text-sm">{submission.feedback}</p>}

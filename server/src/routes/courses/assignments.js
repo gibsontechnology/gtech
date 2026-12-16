@@ -10,6 +10,7 @@ import {
   maxAttachmentBytes, maxAttachments, setAssignmentRubric, submitAssignment,
 } from '../../services/assignments.js';
 import { uuid } from './common.js';
+import { assignmentSimilarity } from '../../services/assignment-similarity.js';
 
 export const courseAssignmentsRouter = Router();
 for (const param of ['assessment_id', 'submission_id', 'file_id']) {
@@ -81,6 +82,11 @@ courseAssignmentsRouter.get('/assessments/:assessment_id/submissions', ...course
 
 courseAssignmentsRouter.get('/assignment-submissions/:submission_id/revisions', ...courseStaff, limit, submissionStaff, asyncHandler(async (q, s) => {
   s.json(await listAssignmentRevisions(uuid.parse(q.params.submission_id)));
+}));
+
+courseAssignmentsRouter.get('/assignment-submissions/:submission_id/similarity', ...courseStaff, limit, submissionStaff, asyncHandler(async (q,s) => {
+  const { revision } = z.object({ revision: z.coerce.number().int().positive().max(2_147_483_647) }).parse(q.query);
+  s.set('Cache-Control', 'private, no-store').json(await assignmentSimilarity(uuid.parse(q.params.submission_id), revision));
 }));
 
 courseAssignmentsRouter.patch('/assignment-submissions/:submission_id/grade', ...courseStaff, limit, submissionStaff, asyncHandler(async (q, s) => {

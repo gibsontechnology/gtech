@@ -1,6 +1,6 @@
 # G-Tech platform implementation progress
 
-Last verified: 2026-12-15
+Last verified: 2026-12-16
 
 ## Phase 1 — API contract and access security
 
@@ -44,7 +44,8 @@ Acceptance: domain tests, React tests, and production startup test pass.
 - [x] Add instructor assignment management.
 - [x] Add course coupon CRUD, validation, concurrent usage limits, and redemption claims.
 - [x] Support zero-cost coupon checkout without creating an external payment intent.
-- [ ] Add bundles, subscriptions, cohort scheduling, and waitlists.
+- [x] Add scheduled cohort registration with capacity and FIFO waitlists for enrolled learners.
+- [ ] Add course bundles and subscriptions.
 
 ## Phase 5 — Operational reliability
 
@@ -54,7 +55,8 @@ Acceptance: domain tests, React tests, and production startup test pass.
 - [x] Move paid-order processing, order email, and course-completion email to durable jobs.
 - [ ] Consolidate the legacy base schema into a reproducible fresh-database SQL bootstrap.
 - [ ] Move all remaining fire-and-forget notifications to durable jobs.
-- [ ] Add provider refund operations, returns/RMA, and inventory reconciliation.
+- [x] Add Stripe and PayPal refund operations, Mobile Money refund recording, and return intake and receipt.
+- [x] Add a stock audit ledger with opening balances and staff reconciliation against counted stock.
 
 ## Phase 6 — Security, performance, and production confidence
 
@@ -79,14 +81,16 @@ See [Timed quizzes](docs/timed-quizzes.md) for the learner flow and API.
 
 Order reservations and releases now write stock movements in the same
 transaction as the stock update. The ledger starts with new activity. It
-covers checkout reservations and releases, including unpaid admin
-cancellations. Variant stock, manual adjustments, return restocking,
-reconciliation, and a ledger viewer remain open.
+covers checkout reservations and releases for products and variants,
+including unpaid admin cancellations. Receipt of sellable returns adds
+stock to the original SKU and records a restock movement. The stock audit
+ledger now records manual and automated changes for base products and variants.
 
 The remaining product phases include:
 
-- [ ] LMS assessment banks, randomized pools, partial credit, accommodations and item analysis.
-- [ ] Assignment plagiarism checks.
+- [x] Per-quiz question banks, randomized pools, weighted partial credit, learner timing accommodations and item analysis.
+- [x] Instructor-only similarity checks for written responses to the same assignment.
+- [ ] File-based and external-source assignment similarity checks.
 - [x] Ordered learning paths with instructor publishing, learner membership, and completion-based step unlocks.
 - [x] Course competencies mapped to assessments, with learner evidence in the gradebook.
 - [x] Lesson and learning-path recommendations based on course progress and competency evidence.
@@ -96,17 +100,43 @@ The remaining product phases include:
 - [x] Course-wide enrollment, completion, recorded inactivity and average progress reporting.
 - [x] Current outcomes by cohort and enrollment month, course-wide competency mastery, and recorded dropout rates.
 - [x] Historical cohort snapshots and enrollment withdrawal tracking that retains records.
-- [ ] Content review and publishing versions, captions, transcripts, localization, offline delivery and accessibility review.
-- [ ] Signed certificate PDFs, QR verification, revocation and portable credentials.
-- [ ] Grounded tutoring citations and instructor controls, plus QTI, LTI, xAPI/cmi5 and Open Badges.
-- [ ] Ecommerce variants, shipping rates and zones, fulfillment timeline, refunds, returns and restocking.
-- [ ] Store promotions, full-text search, facets, wishlists, saved carts, recently viewed products and recommendations.
-- [ ] Cart and payment recovery, digital entitlements, protected downloads and verified USD/LRD payment coverage.
-- [ ] Invoices, receipts, customer self-service, ecommerce analytics, fraud controls, payment reconciliation and provider health.
-- [ ] Full admin order management beyond the existing fulfillment view.
+- [x] Lesson content versions, reviewer decisions and republishing archived content.
+- [x] Multilingual transcripts, transcript downloads and caption tracks for direct videos.
+- [x] Optional offline text and transcript export for learners with access to the released lessons.
+- [ ] Full course localization, offline media packages and end-to-end accessibility review.
+- [x] Staff certificate revocation and revocation status on public verification.
+- [ ] Signed certificate PDFs, QR verification and portable credentials.
+- [x] Course-PDF tutoring with numbered citations and instructor controls.
+- [x] QTI 3 XML export for one-point all-or-nothing choice questions.
+- [ ] Full QTI import and packaging, LTI, xAPI/cmi5 and Open Badges interoperability.
+- [x] Ecommerce variants with individual SKUs, stock reservations and releases, and city and country shipping rates.
+- [x] Fulfillment event timeline with shopper tracking, staff updates, and historical placement, shipment, and delivery dates.
+- [x] Partial and full refunds, per-line returns, and inspected inventory restocking.
+- [x] Store search by product name, description and SKU, with suggestions, category facets, price, availability, sorting and pagination.
+- [x] Store coupon codes and automatic fixed or percentage discounts, with scheduling, usage limits and server-side pricing.
+- [x] Account wishlists and named saved carts with SKU-aware restore against current stock and prices.
+- [x] Recently viewed products for guests and accounts, with a clear-history action and related products by category and brand.
+- [x] Opt-in cart reminders, order cart restore, payment resumption, and private digital entitlements tied to purchased files.
+- [x] Printable order invoices and receipts, and shopper cancellation before provider initiation.
+- [x] Order search and pagination, checkout and payment metrics, and provider-side payment verification for staff.
+- [x] Category landing pages, minimum-quantity pricing, and multi-product bundle promotions.
+- [x] Hourly provider connectivity checks and historical customer value by currency.
+- [x] Staff visibility into recent checkout failures and duplicate provider references.
+- [ ] Live USD/LRD checkout validation, automated risk decisions, gift cards and referral rewards.
 
-- Server: 16 test files, 85 tests passing.
-- React: 12 test files, 50 tests passing.
+- Server: 24 test files, 128 tests passing.
+- React: 18 test files, 62 tests passing.
+- Embedded PostgreSQL checks replayed migrations 0054–0067 and exercised quiz pools,
+  accommodations, similarity, certificate revocation, caption access, lesson review,
+  cohort waitlists, protected downloads, stock reconciliation, store metrics, reminder deduplication,
+  provider health, staff payment indicators, offline notes and bundle eligibility.
+- Embedded PostgreSQL checks verify migration 0053 replay, recommendation ordering, active variants and prices, history limits, expiration, account isolation, and clearing.
+- Embedded PostgreSQL checks: migration 0052 replay, account ownership, duplicate save and restore requests, current prices, and unavailable or deleted products.
+- Embedded PostgreSQL checks: migration 0051 replay, promotion eligibility and ranking, stale quote rejection, usage limits and cancellation release, discounted refund limits, and zero-total orders.
+- Embedded PostgreSQL checks: migration 0050 replay, product and variant SKU matches, text relevance, literal wildcard prefixes, category facets, price and stock filters, and pagination.
+- Embedded PostgreSQL checks: migration 0049 replay, order ownership, return quantity limits, one SKU restock per receipt, refund balance and retry cutoff, verified reconciliation, and Mobile Money refund recording. Stripe and PayPal responses were simulated.
+- Embedded PostgreSQL checks: migration 0048 replay, recorded dates for legacy orders, owner isolation, full fulfillment history, visibility of shipment tracking, and idempotent payment and shipment events.
+- Embedded PostgreSQL checks: migration 0047 replay, legacy checkout, destination precedence, stale shipping quotes, independent two-SKU reservations and releases, and immutable order charges.
 - Embedded PostgreSQL checks: migration 0046 replay, withdrawal retains grades and progress, withdrawn learners cannot write lesson progress, completion issues a single credential notification, and monthly snapshots remain stable after cohort changes.
 - Embedded PostgreSQL reporting checks covered empty and overlapping cohorts, enrollment months, course isolation, recorded dropout, activity, and competency evidence.
 - Embedded PostgreSQL checks: migration 0045, nested discussions, notification deduplication and ownership, revoked enrollment, and course engagement totals.
@@ -117,5 +147,5 @@ The remaining product phases include:
 - Embedded PostgreSQL gradebook smoke test: migration 0041, course scoping, best quiz scores, grade status, weighted mastery and conflicting settings writes.
 - Embedded PostgreSQL assignment smoke test: migration 0040 backfills existing submissions and verifies revision history, rubric snapshots, grading and private file access.
 - Embedded PostgreSQL smoke test: migrations 0037–0039 replay successfully against synthetic base tables. The timed quiz service passes start, resume, timeout, duplicate submission, retry, and attempt-limit checks.
-- React production build: passing. The initial JavaScript bundle is 234 kB gzip.
+- React production build: passing. The initial JavaScript bundle is 236 kB gzip.
 - Staging and production deployment are pending for this batch.

@@ -6,6 +6,7 @@ import { Gallery } from './pages/gallery';
 import { Store } from './pages/store';
 import { ProductDetail } from './pages/product-detail';
 import { Cart } from './pages/cart';
+import { Wishlist } from './pages/wishlist';
 import { Checkout } from './pages/checkout';
 import { Orders } from './pages/orders';
 import { Login } from './pages/login';
@@ -97,8 +98,10 @@ export const router = createBrowserRouter([
       { path: 'portfolio', element: <Navigate to="/team" replace /> },
       { path: 'gallery', Component: Gallery },
       { path: 'store', Component: Store },
+      { path: 'store/category/:categorySlug', Component: Store },
       { path: 'store/product/:id', Component: ProductDetail },
       { path: 'store/cart', Component: Cart },
+      { path: 'store/wishlist', Component: Wishlist },
       {
         path: 'store/checkout',
         element: <RequireAuth><Checkout /></RequireAuth>,

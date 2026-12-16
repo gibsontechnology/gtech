@@ -50,3 +50,7 @@ export const globalLimiter = rateLimit(limiterOptions(config.RATE_LIMIT_PER_MINU
 export const limit3 = rateLimit(limiterOptions(3));
 export const limit5 = rateLimit(limiterOptions(5));
 export const limit10 = rateLimit(limiterOptions(10));
+export const orderActivityLimiter = rateLimit({
+  ...limiterOptions(30),
+  keyGenerator: (request) => String(request.user.id),
+});

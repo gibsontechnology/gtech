@@ -75,6 +75,17 @@ describe('cartStore', () => {
     expect(api.post).toHaveBeenCalledWith('/ecommerce/cart', { product_id: 'prod-1', quantity: 1 });
   });
 
+  it('sends the selected variant and preserves the authoritative unit price', async () => {
+    const { api } = await import('../app/utils/api');
+    const line = { ...mockCart.items[0], variant_id: 'large-blue', sku: 'BLUE-L', unit_price: '12.50' };
+    vi.mocked(api.post).mockResolvedValue({ ...mockCart, items: [line] });
+    await useCartStore.getState().addItem('prod-1', 2, 'large-blue');
+    expect(api.post).toHaveBeenCalledWith('/ecommerce/cart', {
+      product_id: 'prod-1', quantity: 2, variant_id: 'large-blue',
+    });
+    expect(useCartStore.getState().cart?.items[0]).toMatchObject({ variant_id: 'large-blue', unit_price: '12.50' });
+  });
+
   it('updateItem calls PATCH /cart/:id and updates cart', async () => {
     const updatedCart = { ...mockCart, items: [{ ...mockCart.items[0], quantity: 5 }] };
     const { api } = await import('../app/utils/api');

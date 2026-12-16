@@ -53,6 +53,7 @@ export function ContentBlockRenderer({ block }: { block: ContentBlock }) {
         <div className="space-y-2">
           <div className="relative w-full bg-black rounded-lg overflow-hidden aspect-video">
             <iframe
+              title={block.video_caption || 'Lesson video'}
               src={block.video_url}
               className="w-full h-full"
               allowFullScreen

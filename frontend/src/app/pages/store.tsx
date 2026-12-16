@@ -1,45 +1,80 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { Link } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { ShoppingCart, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { GlassCard } from '../components/glass-card';
 import { api } from '../utils/api';
+import { StoreSearchForm, type CategoryFacet } from '../components/store-search-form';
+import { RecentlyViewedProducts } from '../components/store-discovery';
 
 interface Product {
   id: string;
   name: string;
   description: string;
   price: number;
-  original_price?: number;
-  discounted_price?: number;
+  original_price?: number | null;
+  discounted_price?: number | null;
   image_url?: string;
   image_urls?: string[];
-  category?: { name: string };
+  category_name: string | null;
   in_stock: boolean;
-  is_active: boolean;
+  has_variants?: boolean;
+  variant_start_price?: number | null;
 }
 
+type Catalog = { items: Product[]; page: number; page_size: number; total: number; categories: CategoryFacet[] };
+type Category = { id: string; name: string; slug: string; description?: string | null };
+
 export function Store() {
-  const [products, setProducts] = useState<Product[]>([]);
-  const [filter, setFilter] = useState('All');
+  const [params, setParams] = useSearchParams();
+  const { categorySlug } = useParams();
+  const [landing, setLanding] = useState<{ slug: string; category?: Category }>();
+  const [categories, setCategories] = useState<Category[]>([]);
+  const category = landing?.slug === categorySlug ? landing?.category : undefined;
+  const unavailable = Boolean(categorySlug && landing?.slug === categorySlug && !category);
+  const applied = new URLSearchParams(params);
+  if (category) applied.set('category', category.id);
+  const query = applied.toString();
+  const [result, setResult] = useState<{ query: string; catalog: Catalog }>();
+  const [failedQuery, setFailedQuery] = useState<string>();
+  const [retry, setRetry] = useState(0);
   const [activeImageByProduct, setActiveImageByProduct] = useState<Record<string, number>>({});
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
-  const [loading, setLoading] = useState(true);
+  const catalog = result?.query === query ? result.catalog : undefined;
+  const error = failedQuery === query;
+  const loading = !catalog && !error;
 
   const markFailed = (url: string) => setFailedImages((prev) => new Set(prev).add(url));
 
   useEffect(() => {
-    api.get<Product[]>('/ecommerce/products')
-      .then(setProducts)
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, []);
+    if (!categorySlug) {
+      api.get<Category[]>('/ecommerce/categories').then(setCategories).catch(() => {});
+      return;
+    }
+    let active = true;
+    api.get<Category>(`/ecommerce/categories/slug/${encodeURIComponent(categorySlug)}`)
+      .then(category => { if (active) setLanding({ slug: categorySlug, category }); })
+      .catch(() => { if (active) setLanding({ slug: categorySlug }); });
+    return () => { active = false; };
+  }, [categorySlug]);
 
-  const categories = ['All', ...new Set(products.map((p) => p.category?.name ?? 'Uncategorized'))];
-  const filteredProducts = filter === 'All'
-    ? products
-    : products.filter((p) => (p.category?.name ?? 'Uncategorized') === filter);
+  useEffect(() => {
+    if (categorySlug && !category) return;
+    let active = true;
+    api.get<Catalog>(`/ecommerce/products/search?${query}`)
+      .then((next) => { if (active) { setResult({ query, catalog: next }); setFailedQuery(undefined); } })
+      .catch(() => { if (active) setFailedQuery(query); });
+    return () => { active = false; };
+  }, [query, retry, category, categorySlug]);
+
+  const pageCount = catalog ? Math.max(1, Math.ceil(catalog.total / catalog.page_size)) : 1;
+  function pageLink(page: number) {
+    const next = new URLSearchParams(params);
+    if (page > 1) next.set('page', String(page));
+    else next.delete('page');
+    return `${categorySlug ? '/store/category/' + encodeURIComponent(categorySlug) : '/store'}?${next}`;
+  }
 
   const getProductImages = (product: Product) => {
     const all = product.image_urls && product.image_urls.length > 0
@@ -56,19 +91,33 @@ export function Store() {
     <div className="min-h-screen pt-24 pb-20 px-4 sm:px-6 lg:px-8">
       <div className="max-w-7xl mx-auto">
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
-          <h1 className="text-5xl mb-4 text-center">Store</h1>
-          <p className="text-xl text-black/60 text-center mb-12">Professional services and educational resources</p>
-
-          <div className="flex flex-wrap gap-2 justify-center mb-12">
-            {categories.map((c) => (
-              <Button key={c} variant={filter === c ? 'default' : 'outline'} onClick={() => setFilter(c)}>{c}</Button>
-            ))}
+          <h1 className="text-5xl mb-4 text-center">{category?.name ?? (unavailable ? 'Category unavailable' : 'Store')}</h1>
+          <div className="mb-4 flex justify-center gap-2">
+            <Button variant="outline" asChild><Link to="/store/wishlist">Wishlist</Link></Button>
+            <Button variant="outline" asChild><Link to="/store/cart">Cart</Link></Button>
+            {categorySlug && <Button variant="outline" asChild><Link to="/store">All categories</Link></Button>}
           </div>
+          <p className="text-xl text-black/60 text-center mb-8">{category?.description || (!categorySlug ? 'Professional services and educational resources' : '')}</p>
+          {!categorySlug && categories.length > 0 && <nav className="mb-6 flex flex-wrap justify-center gap-2" aria-label="Store categories">
+            {categories.map(item => <Link key={item.id}
+              className="rounded-full border px-4 py-2 text-sm hover:underline"
+              to={`/store/category/${encodeURIComponent(item.slug)}`}>{item.name}</Link>)}
+          </nav>}
 
-          {loading && <p className="text-center text-black/40 py-20">Loading products…</p>}
+          {!unavailable && (!categorySlug || category) && <StoreSearchForm key={query} query={query}
+            categories={result?.catalog.categories ?? []} onSearch={setParams} fixedCategory={category?.name} />}
+
+          {loading && !unavailable && <p role="status" className="text-center text-black/60 py-20">Loading products…</p>}
+          {error && <div className="py-10 text-center">
+            <p role="alert" className="mb-3">Unable to load products. Check your filters or try again.</p>
+            <Button variant="outline" onClick={() => { setFailedQuery(undefined); setRetry((n) => n + 1); }}>Try again</Button>
+          </div>}
+          {catalog && !error && <p role="status" className="mb-4 text-sm text-black/60">
+            {catalog.total.toLocaleString()} {catalog.total === 1 ? 'product' : 'products'}
+          </p>}
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-            {filteredProducts.map((product, index) => (
+            {!error && catalog?.items.map((product, index) => (
               <motion.div key={product.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: index * 0.1 }}>
                 <GlassCard className="overflow-hidden h-full flex flex-col" hover>
                   <div className="bg-gradient-to-br from-primary/20 to-primary/5 overflow-hidden">
@@ -148,18 +197,18 @@ export function Store() {
                         <span className="text-xs px-2 py-1 bg-black/5 border border-black/10 rounded">Out of Stock</span>
                       )}
                     </div>
-                    <p className="text-sm text-primary mb-3">{product.category?.name ?? 'Uncategorized'}</p>
+                    <p className="text-sm text-primary mb-3">{product.category_name ?? 'Uncategorized'}</p>
                     <p className="text-black/60 mb-4 flex-1">{product.description}</p>
                     <div className="flex items-center justify-between mt-auto">
                       <div className="flex items-center gap-2">
-                        <span className="text-2xl">${Number(product.discounted_price ?? product.price).toLocaleString()}</span>
-                        {product.original_price != null && Number(product.original_price) > Number(product.discounted_price ?? product.price) && (
+                        <span className="text-2xl">{product.has_variants && product.variant_start_price != null ? 'From ' : ''}
+                          ${Number(product.variant_start_price ?? product.discounted_price ?? product.price).toLocaleString()}
+                        </span>
+                        {!product.has_variants && product.original_price != null && Number(product.original_price) > Number(product.discounted_price ?? product.price) && (
                           <span className="text-sm text-black/40 line-through">${Number(product.original_price).toLocaleString()}</span>
                         )}
                       </div>
-                      <Link to={`/store/product/${product.id}`}>
-                        <Button disabled={!product.in_stock}>View Details</Button>
-                      </Link>
+                      <Button asChild><Link to={`/store/product/${product.id}`}>View Details</Link></Button>
                     </div>
                   </div>
                 </GlassCard>
@@ -167,9 +216,22 @@ export function Store() {
             ))}
           </div>
 
-          {!loading && filteredProducts.length === 0 && (
-            <p className="text-center text-black/40 py-20">No products found.</p>
+          {!error && catalog?.items.length === 0 && (
+            <p className="text-center text-black/60 py-12">
+              {catalog.total ? 'This page is empty. Choose another page.' : 'No products match your search and filters.'}
+            </p>
           )}
+          {catalog && !error && (pageCount > 1 || catalog.page > 1) && <nav aria-label="Product pages"
+            className="mt-8 flex flex-wrap items-center justify-center gap-3 text-sm">
+            {catalog.page > 1 && <Button asChild variant="outline">
+              <Link to={pageLink(Math.min(catalog.page - 1, pageCount))}>Previous page</Link>
+            </Button>}
+            <span>Page {catalog.page} of {pageCount}</span>
+            {catalog.page < pageCount && <Button asChild variant="outline">
+              <Link to={pageLink(catalog.page + 1)}>Next page</Link>
+            </Button>}
+          </nav>}
+          {!query && <RecentlyViewedProducts />}
         </motion.div>
       </div>
     </div>

@@ -5,6 +5,11 @@ export interface CartItem {
   id: string;
   product_id: string;
   quantity: number;
+  variant_id?: string | null;
+  variant_title?: string | null;
+  sku?: string | null;
+  unit_price?: string;
+  available?: boolean;
   product: {
     id: string;
     name: string;
@@ -28,7 +33,7 @@ interface CartState {
   cart: CartData | null;
   loading: boolean;
   fetchCart: () => Promise<void>;
-  addItem: (productId: string, quantity?: number) => Promise<void>;
+  addItem: (productId: string, quantity?: number, variantId?: string) => Promise<void>;
   updateItem: (itemId: string, quantity: number) => Promise<void>;
   removeItem: (itemId: string) => Promise<void>;
   clearCart: () => void;
@@ -50,8 +55,10 @@ export const useCartStore = create<CartState>((set) => ({
     }
   },
 
-  addItem: async (productId, quantity = 1) => {
-    const cart = await api.post<CartData>('/ecommerce/cart', { product_id: productId, quantity });
+  addItem: async (productId, quantity = 1, variantId) => {
+    const cart = await api.post<CartData>('/ecommerce/cart', {
+      product_id: productId, quantity, ...(variantId && { variant_id: variantId }),
+    });
     set({ cart });
   },
 

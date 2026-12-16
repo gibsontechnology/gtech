@@ -9,6 +9,8 @@ import { Input } from '../../components/ui/input';
 import { GlassCard } from '../../components/glass-card';
 import { StarRating, RatingDistribution } from '../../components/star-rating';
 import { Textarea } from '../../components/ui/textarea';
+import { LearnerCohortRegistration } from '../../components/course/CohortRegistration';
+import { downloadFile } from '../../components/store-downloads';
 import { useCourseStore, type Course, type Section } from '../../store/courseStore';
 import { useAuthStore } from '../../store/authStore';
 import { api } from '../../utils/api';
@@ -21,6 +23,21 @@ type CouponValidation = { valid: boolean; discount_type: string; discount_value:
 const STRIPE_KEY = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY ?? '';
 if (!STRIPE_KEY) console.warn('[Stripe] VITE_STRIPE_PUBLISHABLE_KEY is not set — card element will not render.');
 const stripePromise = STRIPE_KEY ? loadStripe(STRIPE_KEY) : null;
+
+function OfflineNotes({ courseId }: { courseId: string }) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  return <div className="my-3">
+    <Button className="w-full" variant="outline" disabled={pending} onClick={async () => {
+      setPending(true);
+      setError('');
+      try { downloadFile(await api.getBlob(`/courses/${courseId}/offline-notes`), `course-${courseId}-notes.txt`); }
+      catch (failure) { setError(failure instanceof Error ? failure.message : 'Unable to download lesson notes.'); }
+      finally { setPending(false); }
+    }}>Download offline lesson notes</Button>
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+  </div>;
+}
 
 const LESSON_ICONS = { video: PlayCircle, text: FileText, code: Code2, document: FileText };
 
@@ -576,6 +593,8 @@ function CourseDetailInner() {
                   <Lock className="w-3 h-3" /> Secure payment via Stripe
                 </p>
               )}
+              {isAuthenticated && enrolled && <LearnerCohortRegistration key={course.id} courseId={course.id} />}
+              {isAuthenticated && enrolled && course.offline_notes_enabled && <OfflineNotes key={course.id} courseId={course.id} />}
 
               <Button variant="outline" className="w-full" onClick={() => navigate('/courses')}>
                 Browse Catalog

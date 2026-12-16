@@ -4,6 +4,9 @@ import { Link } from 'react-router';
 import { ShoppingBag, ChevronDown, ChevronUp, Package } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { GlassCard } from '../components/glass-card';
+import { OrderTimeline } from '../components/order-timeline';
+import { OrderReturns } from '../components/order-returns';
+import { downloadFile, OrderDownloads } from '../components/store-downloads';
 import { useAuthStore } from '../store/authStore';
 import { api } from '../utils/api';
 
@@ -15,6 +18,8 @@ interface OrderItem {
   id: string;
   product_id: string;
   product_name: string;
+  variant_title?: string | null;
+  sku?: string | null;
   quantity: number;
   unit_price: string;
   total_price: string;
@@ -25,9 +30,15 @@ interface Order {
   status: OrderStatus;
   subtotal: string;
   tax: string;
+  discount_amount?: string;
+  promotion?: { name: string } | null;
+  shipping_amount?: string;
+  shipping_method?: { service: string } | null;
   total: string;
   payment_provider: PaymentProvider | null;
   payment_status: PaymentStatus;
+  payment_currency?: string;
+  can_cancel?: boolean;
   billing_email: string | null;
   billing_name: string | null;
   items: OrderItem[];
@@ -71,12 +82,56 @@ const PROVIDER_LABELS: Record<string, string> = {
   momo: 'Mobile Money',
 };
 
-function OrderCard({ order }: { order: Order }) {
+function OrderCard({ order, updateOrder }: { order: Order; updateOrder: (order: Order) => void }) {
   const [expanded, setExpanded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const awaiting = ['pending', 'payment_pending'].includes(order.status) && order.payment_status === 'pending';
+  const money = (value: string | undefined) => new Intl.NumberFormat('en', {
+    style: 'currency', currency: order.payment_currency ?? 'USD', currencyDisplay: 'code',
+  }).format(Number(value ?? 0));
+
+  async function act(action: () => Promise<void>) {
+    setBusy(true);
+    setMessage('');
+    setError('');
+    try { await action(); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : 'The order could not be updated.'); }
+    finally { setBusy(false); }
+  }
+
+  function downloadDocument() {
+    return act(async () => {
+      const blob = await api.getBlob(`/ecommerce/orders/${order.id}/document`);
+      downloadFile(blob, `gtech-order-${order.id}.html`);
+    });
+  }
+
+  function restoreItems() {
+    return act(async () => {
+      const result = await api.post<{ restored: number; skipped: Array<{ product_name: string }> }>(
+        `/ecommerce/orders/${order.id}/reorder`, {},
+      );
+      const updated = result.restored ? `Updated ${result.restored} cart selection(s).` : 'Your cart was not changed.';
+      const skipped = result.skipped.map((item) => item.product_name).join(', ');
+      setMessage(skipped ? `${updated} Unavailable items: ${skipped}.` : updated);
+    });
+  }
+
+  function cancelOrder() {
+    return act(async () => {
+      updateOrder(await api.post<Order>(`/ecommerce/orders/${order.id}/cancel`, {}));
+      setConfirmCancel(false);
+      setMessage('Order cancelled.');
+    });
+  }
 
   return (
     <GlassCard className="overflow-hidden">
       <button
+        aria-expanded={expanded}
         className="w-full text-left px-6 py-5 flex items-center justify-between hover:bg-black/[0.02] transition-colors"
         onClick={() => setExpanded((v) => !v)}
       >
@@ -91,7 +146,7 @@ function OrderCard({ order }: { order: Order }) {
           </div>
           <div>
             <p className="text-xs text-black/40 mb-0.5">Total</p>
-            <p className="text-sm font-semibold">${Number(order.total).toFixed(2)}</p>
+            <p className="text-sm font-semibold">{money(order.total)}</p>
           </div>
           <div>
             <p className="text-xs text-black/40 mb-0.5">Payment</p>
@@ -112,6 +167,26 @@ function OrderCard({ order }: { order: Order }) {
 
       {expanded && (
         <div className="border-t border-black/10 px-6 py-5 space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" disabled={busy} onClick={downloadDocument}>
+              {['completed', 'refunded'].includes(order.payment_status) ? 'Download receipt' : awaiting ? 'Download invoice' : 'Download order summary'}
+            </Button>
+            {!awaiting && <Button variant="outline" size="sm" disabled={busy} onClick={restoreItems}>Restore items to cart</Button>}
+            {awaiting && order.status === 'payment_pending' && order.payment_provider && <Link className="text-sm font-medium underline"
+              to={`/store/checkout?resume=${order.id}`}>Resume payment</Link>}
+            {awaiting && order.can_cancel && <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirmCancel(true)}>Cancel unpaid order</Button>}
+            {message && <Link className="text-sm underline" to="/store/cart">View cart</Link>}
+          </div>
+          {awaiting && order.can_cancel && confirmCancel && <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm">Cancel this unpaid order and release its reservation?</span>
+            <Button variant="destructive" size="sm" disabled={busy} onClick={cancelOrder}>Confirm cancellation</Button>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirmCancel(false)}>Keep order</Button>
+          </div>}
+          {message && <p role="status" className="text-sm">{message}</p>}
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          <OrderTimeline path={`/ecommerce/orders/${order.id}/timeline`} />
+          <OrderReturns orderId={order.id} items={order.items} />
+          {order.payment_status === 'completed' && <OrderDownloads orderId={order.id} />}
           <div className="grid sm:grid-cols-3 gap-4 text-sm">
             <div>
               <p className="text-black/40 text-xs mb-1">Billing name</p>
@@ -136,10 +211,11 @@ function OrderCard({ order }: { order: Order }) {
                     <Package className="w-4 h-4 text-black/30" />
                     <div>
                       <p className="text-sm">{item.product_name}</p>
-                      <p className="text-xs text-black/40">Qty: {item.quantity} × ${Number(item.unit_price).toFixed(2)}</p>
+                      {item.variant_title && <p className="text-xs">{item.variant_title} · {item.sku}</p>}
+                      <p className="text-xs text-black/40">Qty: {item.quantity} × {money(item.unit_price)}</p>
                     </div>
                   </div>
-                  <p className="text-sm font-medium">${Number(item.total_price).toFixed(2)}</p>
+                  <p className="text-sm font-medium">{money(item.total_price)}</p>
                 </div>
               ))}
             </div>
@@ -148,15 +224,23 @@ function OrderCard({ order }: { order: Order }) {
           <div className="flex flex-col items-end gap-1 text-sm pt-2 border-t border-black/10">
             <div className="flex justify-between w-40">
               <span className="text-black/50">Subtotal</span>
-              <span>${Number(order.subtotal).toFixed(2)}</span>
+              <span>{money(order.subtotal)}</span>
             </div>
+            {Number(order.discount_amount ?? 0) > 0 && <div className="flex justify-between gap-2 w-40">
+              <span className="text-black/50">{order.promotion?.name ?? 'Discount'}</span>
+              <span>−{money(order.discount_amount)}</span>
+            </div>}
             <div className="flex justify-between w-40">
               <span className="text-black/50">Tax</span>
-              <span>${Number(order.tax).toFixed(2)}</span>
+              <span>{money(order.tax)}</span>
             </div>
+            {order.shipping_method && <div className="flex justify-between gap-2 w-40">
+              <span className="text-black/50">{order.shipping_method.service}</span>
+              <span>{money(order.shipping_amount)}</span>
+            </div>}
             <div className="flex justify-between w-40 font-semibold text-base pt-1 border-t border-black/10">
               <span>Total</span>
-              <span>${Number(order.total).toFixed(2)}</span>
+              <span>{money(order.total)}</span>
             </div>
           </div>
         </div>
@@ -228,7 +312,8 @@ export function Orders() {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.35, delay: i * 0.05 }}
                 >
-                  <OrderCard order={order} />
+                  <OrderCard order={order} updateOrder={(updated) =>
+                    setOrders((current) => current.map((item) => item.id === updated.id ? updated : item))} />
                 </motion.div>
               ))}
             </div>

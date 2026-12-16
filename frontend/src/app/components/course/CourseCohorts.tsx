@@ -4,13 +4,17 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
+import { EditCohortRegistration } from './CohortRegistration';
 
 type Kind = 'announcement' | 'live_session' | 'office_hours';
 type CohortPost = {
   id: string; kind: Kind; title: string; body: string; starts_at: string | null; ends_at: string | null; meeting_url: string | null;
 };
 type Cohort = { id: string; title: string; posts: CohortPost[] };
-type ManagedCohort = Cohort & { members: string[] };
+type ManagedCohort = Cohort & {
+  members: string[]; self_registration?: boolean; registration_open?: string | null;
+  registration_close?: string | null; seat_limit?: number | null;
+};
 type Learner = { id: string; user_name: string; user_email: string; status: string };
 const labels: Record<Kind, string> = { announcement: 'Announcement', live_session: 'Live session', office_hours: 'Office hours' };
 const localDate = (value: string) => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -142,6 +146,7 @@ function CohortManager({ courseId }: { courseId: string }) {
       }}>{cohorts.map((cohort) => <option key={cohort.id} value={cohort.id}>{cohort.title}</option>)}</select>
     </label>}
     {selected && <>
+      <EditCohortRegistration key={selected.id} settings={selected} path={`${endpoint}/${selected.id}/registration`} onSaved={load} />
       <section className="space-y-2">
         <h3 className="font-semibold">Members</h3>
         <ul className="space-y-1">{selected.members.map((id) => {

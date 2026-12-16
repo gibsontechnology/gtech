@@ -6,6 +6,7 @@ import { asyncHandler } from '../../lib/http-error.js';
 import { requireManagedCourse } from '../../services/course-access.js';
 import { addCohortPost, createCohort, deleteCohortPost, learnerCohorts, listCohorts, setCohortMember } from '../../services/cohorts.js';
 import { uuid } from './common.js';
+import { configureCohortRegistration, listCohortRegistration, setCohortRegistration } from '../../services/cohort-registration.js';
 
 export const courseCohortsRouter = Router();
 const base = '/admin/:course_id/cohorts';
@@ -30,6 +31,23 @@ const privateResponse = (s, body) => s.set('Cache-Control', 'private, no-store')
 
 courseCohortsRouter.get('/my/cohorts', requireUser, limit, asyncHandler(async (q, s) => {
   privateResponse(s, await learnerCohorts(uid(q)));
+}));
+const timestamp = z.iso.datetime({ offset: true }).nullable();
+const registration = z.object({
+  self_registration: z.boolean(), registration_open: timestamp, registration_close: timestamp,
+  seat_limit: z.number().int().min(1).max(10000).nullable(),
+}).refine(x => !x.registration_open || !x.registration_close || Date.parse(x.registration_close) > Date.parse(x.registration_open),
+  'Registration close must follow registration open.');
+courseCohortsRouter.put(`${base}/:cohort_id/registration`, ...staff, asyncHandler(async (q,s) => {
+  await configureCohortRegistration(q.params.course_id, uuid.parse(q.params.cohort_id), registration.parse(q.body));
+  s.status(204).end();
+}));
+courseCohortsRouter.get('/:course_id/cohort-registration', requireUser, limit, asyncHandler(async (q,s) => {
+  privateResponse(s, await listCohortRegistration(uuid.parse(q.params.course_id), uid(q)));
+}));
+courseCohortsRouter.put('/:course_id/cohort-registration/:cohort_id', requireUser, limit, asyncHandler(async (q,s) => {
+  const { join } = z.object({ join: z.boolean() }).parse(q.body);
+  privateResponse(s, await setCohortRegistration(uuid.parse(q.params.course_id), uuid.parse(q.params.cohort_id), uid(q), join));
 }));
 courseCohortsRouter.get(base, ...staff, asyncHandler(async (q, s) => {
   privateResponse(s, await listCohorts(q.params.course_id));

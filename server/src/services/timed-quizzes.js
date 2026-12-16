@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { HttpError } from '../lib/http-error.js';
 import { prisma } from '../lib/prisma.js';
 import {
@@ -8,6 +8,17 @@ import {
 
 function deadline(now, seconds) {
   return seconds > 0 ? new Date(now.getTime() + seconds * 1000) : null;
+}
+
+export function selectQuizQuestions(questions, poolSize) {
+  if (!poolSize) return questions;
+  if (poolSize > questions.length) throw new HttpError(409, 'The question bank has fewer questions than this quiz requires');
+  const shuffled = [...questions];
+  for (let index = 0; index < poolSize; index++) {
+    const selected = randomInt(index, shuffled.length);
+    [shuffled[index], shuffled[selected]] = [shuffled[selected], shuffled[index]];
+  }
+  return shuffled.slice(0, poolSize);
 }
 
 function view(session, now) {
@@ -85,19 +96,22 @@ export async function startTimedQuiz(assessmentId, userId, previousSessionId) {
     if (last && (!last.result || last.id !== previousSessionId)) return advance(tx, last, context);
 
     const { assessment, now } = context;
-    if (!assessment.time_limit_minutes && !assessment.time_per_question_seconds) {
-      throw new HttpError(409, 'This quiz does not use a timer');
+    if (!assessment.time_limit_minutes && !assessment.time_per_question_seconds && !assessment.question_pool_size) {
+      throw new HttpError(409, 'This quiz does not use sessions');
     }
     assertQuizAttemptsAvailable(context.stats);
-    const questions = await quizQuestions(tx, assessmentId);
+    const questions = selectQuizQuestions(await quizQuestions(tx, assessmentId), assessment.question_pool_size);
     if (!questions.length) throw new HttpError(409, 'This quiz has no questions');
+    const timeMultiplier = (assessment.time_percent ?? 100) / 100;
+    const quizSeconds = Math.ceil((assessment.time_limit_minutes ?? 0) * 60 * timeMultiplier);
+    const questionSeconds = assessment.time_per_question_seconds
+      ? Math.ceil(assessment.time_per_question_seconds * timeMultiplier) : null;
     const [session] = await tx.$queryRawUnsafe(
       `INSERT INTO timed_quiz_sessions
        (id,assessment_id,enrollment_id,questions,passing_score,question_seconds,quiz_deadline,question_deadline)
        VALUES($1::uuid,$2::uuid,$3::uuid,$4::jsonb,$5,$6,$7::timestamptz,$8::timestamptz) RETURNING *`,
       randomUUID(), assessmentId, context.enrollmentId, JSON.stringify(questions), assessment.passing_score ?? 70,
-      assessment.time_per_question_seconds, deadline(now, assessment.time_limit_minutes * 60),
-      deadline(now, assessment.time_per_question_seconds),
+      questionSeconds, deadline(now, quizSeconds), deadline(now, questionSeconds),
     );
     return view(session, now);
   });

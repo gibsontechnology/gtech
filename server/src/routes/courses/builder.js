@@ -5,12 +5,38 @@ import { asyncHandler, HttpError } from '../../lib/http-error.js';
 import { prisma } from '../../lib/prisma.js';
 import { newid,one,patchRow,uuid } from './common.js';
 import { requireManagedCourse } from '../../services/course-access.js';
+import { limit10 } from '../../middleware/security.js';
+import { configureQuizPool, quizItemAnalysis, setQuizAccommodation } from '../../services/quiz-management.js';
+import { exportQuizQuestion } from '../../services/quiz-qti.js';
+import { readLessonAccessibility, saveLessonAccessibility } from '../../services/lesson-accessibility.js';
+import { listLessonVersions, readLessonVersion, reviewLessonVersion, submitLessonVersion } from '../../services/lesson-publication.js';
 
 export const courseBuilderRouter=Router();
 const admin=requirePermissions('manage_courses','manage_own_courses');
 const block=z.object({block_type:z.enum(['text','video','image','code']),order_index:z.number().int().default(0),content:z.string().nullable().optional(),language:z.string().nullable().optional(),video_url:z.string().nullable().optional(),video_caption:z.string().nullable().optional(),duration_seconds:z.number().int().nullable().optional(),image_url:z.string().nullable().optional(),image_caption:z.string().nullable().optional(),image_alt:z.string().nullable().optional()});
 const assessment=z.object({assessment_type:z.enum(['quiz','assignment','project']),title:z.string(),description:z.string().nullable().optional(),instructions:z.string().nullable().optional(),is_mandatory:z.boolean().default(true),max_attempts:z.number().int().min(1).max(100).nullable().optional(),passing_score:z.number().int().min(0).max(100).nullable().optional(),time_limit_minutes:z.number().int().positive().nullable().optional(),time_per_question_seconds:z.number().int().positive().nullable().optional(),order_index:z.number().int().default(0)});
-const question=z.object({question_text:z.string().min(1),options:z.array(z.string().min(1)).min(2),correct_answer_index:z.number().int().nonnegative().default(0),is_multi_select:z.boolean().default(false),correct_answer_indices:z.array(z.number().int().nonnegative()).nullable().optional(),explanation:z.string().nullable().optional(),order_index:z.number().int().default(0)}).superRefine((x,c)=>{const indices=x.is_multi_select?(x.correct_answer_indices??[]):[x.correct_answer_index];if(x.is_multi_select&&!indices.length)c.addIssue({code:'custom',message:'Multi-select questions require at least one correct answer'});if(indices.some((index)=>index>=x.options.length))c.addIssue({code:'custom',message:'Correct answer index is outside the options list'});});
+const questionFields = z.object({
+  question_text: z.string().min(1), options: z.array(z.string().min(1)).min(2),
+  correct_answer_index: z.number().int().nonnegative(), is_multi_select: z.boolean(),
+  correct_answer_indices: z.array(z.number().int().nonnegative()).nullable().optional(),
+  explanation: z.string().nullable().optional(), order_index: z.number().int(),
+  max_points: z.number().int().min(1).max(100), partial_credit: z.boolean(),
+});
+const question = questionFields.extend({
+  correct_answer_index: questionFields.shape.correct_answer_index.default(0),
+  is_multi_select: questionFields.shape.is_multi_select.default(false),
+  order_index: questionFields.shape.order_index.default(0),
+  max_points: questionFields.shape.max_points.default(1),
+  partial_credit: questionFields.shape.partial_credit.default(false),
+}).superRefine((value, context) => {
+  const indices = value.is_multi_select ? value.correct_answer_indices ?? [] : [value.correct_answer_index];
+  if (!indices.length || new Set(indices).size !== indices.length || indices.some((index) => index >= value.options.length)) {
+    context.addIssue({ code: 'custom', message: 'Choose distinct correct answers from the options list.' });
+  }
+  if (value.partial_credit && !value.is_multi_select) {
+    context.addIssue({ code: 'custom', message: 'Partial credit requires a multi-select question.' });
+  }
+});
 const lesson=z.object({title:z.string(),lesson_type:z.enum(['video','text','code','document','mixed']).default('mixed'),order_index:z.number().int().default(0),video_url:z.string().nullable().optional(),duration_seconds:z.number().int().nullable().optional(),content:z.string().nullable().optional(),is_preview:z.boolean().default(false),available_after_days:z.number().int().nonnegative().nullable().optional()});
 const section=z.object({title:z.string(),description:z.string().nullable().optional(),order_index:z.number().int().default(0),parent_id:z.string().uuid().nullable().optional()});
 const insert=async(table,parentKey,parentId,b,fields)=>{const id=newid(),jsonFields=new Set(['options','correct_answer_indices']),vals=fields.map((k)=>jsonFields.has(k)?JSON.stringify(b[k]??null):(b[k]??null)),noUpdate=['course_sections','quiz_questions'].includes(table);return (await prisma.$queryRawUnsafe(`INSERT INTO ${table}(id,${parentKey},${fields.join(',')},created_at${noUpdate?'':',updated_at'}) VALUES($1::uuid,$2::uuid,${fields.map((k,i)=>`$${i+3}${jsonFields.has(k)?'::jsonb':''}`).join(',')},NOW()${noUpdate?'':',NOW()'}) RETURNING *`,id,parentId,...vals))[0];};
@@ -23,7 +49,75 @@ courseBuilderRouter.post('/lessons/:lesson_id/assessments',...admin,requireManag
 courseBuilderRouter.patch('/assessments/:assessment_id',...admin,requireManagedCourse('assessment','assessment_id'),asyncHandler(async(q,s)=>{const out=await patchRow('assessments',uuid.parse(q.params.assessment_id),assessment.partial().parse(q.body),'Assessment not found');out.questions=await prisma.$queryRawUnsafe('SELECT * FROM quiz_questions WHERE assessment_id=$1::uuid ORDER BY order_index',String(out.id));s.json(out);}));
 courseBuilderRouter.delete('/assessments/:assessment_id',...admin,requireManagedCourse('assessment','assessment_id'),asyncHandler(async(q,s)=>{const n=await prisma.$executeRawUnsafe('DELETE FROM assessments WHERE id=$1::uuid',uuid.parse(q.params.assessment_id));if(!n)throw new HttpError(404,'Assessment not found');s.status(204).end();}));
 courseBuilderRouter.post('/assessments/:assessment_id/questions',...admin,requireManagedCourse('assessment','assessment_id'),asyncHandler(async(q,s)=>{const id=uuid.parse(q.params.assessment_id),b=question.parse(q.body);await one('SELECT id FROM assessments WHERE id=$1::uuid',id);s.status(201).json(await insert('quiz_questions','assessment_id',id,b,Object.keys(question.shape)));}));
-courseBuilderRouter.patch('/questions/:question_id',...admin,requireManagedCourse('question','question_id'),asyncHandler(async(q,s)=>{const id=uuid.parse(q.params.question_id),b=question.partial().parse(q.body),entries=Object.entries(b).filter(([,v])=>v!==undefined);if(!entries.length)return s.json(await one('SELECT * FROM quiz_questions WHERE id=$1::uuid',id));const jsonFields=new Set(['options','correct_answer_indices']),vals=entries.map(([k,v])=>jsonFields.has(k)?JSON.stringify(v):v);vals.push(id);const rows=await prisma.$queryRawUnsafe(`UPDATE quiz_questions SET ${entries.map(([k],i)=>`${k}=$${i+1}${jsonFields.has(k)?'::jsonb':''}`).join(',')} WHERE id=$${vals.length}::uuid RETURNING *`,...vals);if(!rows.length)throw new HttpError(404,'Question not found');s.json(rows[0]);}));
+courseBuilderRouter.patch('/questions/:question_id', ...admin, requireManagedCourse('question','question_id'), asyncHandler(async (q,s) => {
+  const id = uuid.parse(q.params.question_id);
+  const change = questionFields.partial().parse(q.body);
+  const updated = await prisma.$transaction(async (tx) => {
+    const [current] = await tx.$queryRawUnsafe('SELECT * FROM quiz_questions WHERE id=$1::uuid FOR UPDATE', id);
+    if (!current) throw new HttpError(404, 'Question not found');
+    const entries = Object.entries(change);
+    if (!entries.length) return current;
+    question.parse({ ...current, ...change });
+    const json = new Set(['options', 'correct_answer_indices']);
+    const assignments = entries.map(([key], index) => `${key}=$${index + 2}${json.has(key) ? '::jsonb' : ''}`);
+    const values = entries.map(([key, value]) => json.has(key) ? JSON.stringify(value) : value);
+    const [row] = await tx.$queryRawUnsafe(
+      `UPDATE quiz_questions SET ${assignments.join(',')} WHERE id=$1::uuid RETURNING *`, id, ...values,
+    );
+    return row;
+  });
+  s.json(updated);
+}));
+
+const poolConfig = z.object({ question_pool_size: z.number().int().min(1).max(200).nullable() });
+const accommodation = z.object({ enrollment_id: uuid, time_percent: z.number().int().min(100).max(400) });
+const manageQuiz = [...admin, limit10, requireManagedCourse('assessment', 'assessment_id')];
+courseBuilderRouter.get('/questions/:question_id/qti', ...admin, limit10, requireManagedCourse('question','question_id'), asyncHandler(async (q,s) => {
+  const id = uuid.parse(q.params.question_id);
+  s.set('Cache-Control','private, no-store').attachment(`question-${id}.xml`).type('application/xml').send(await exportQuizQuestion(id));
+}));
+const manageLesson = [...admin, limit10, requireManagedCourse('lesson', 'lesson_id')];
+const versionParams = z.object({ lesson_id: uuid, version_id: uuid });
+courseBuilderRouter.get('/lessons/:lesson_id/versions', ...manageLesson, asyncHandler(async (q,s) => {
+  s.set('Cache-Control','private, no-store').json(await listLessonVersions(uuid.parse(q.params.lesson_id)));
+}));
+courseBuilderRouter.post('/lessons/:lesson_id/versions', ...manageLesson, asyncHandler(async (q,s) => {
+  s.status(201).json(await submitLessonVersion(uuid.parse(q.params.lesson_id), String(q.user.id)));
+}));
+courseBuilderRouter.get('/lessons/:lesson_id/versions/:version_id', ...manageLesson, asyncHandler(async (q,s) => {
+  const { lesson_id, version_id } = versionParams.parse(q.params);
+  s.set('Cache-Control','private, no-store').json(await readLessonVersion(lesson_id, version_id));
+}));
+courseBuilderRouter.patch('/lessons/:lesson_id/versions/:version_id', ...requirePermissions('manage_courses'), limit10,
+  requireManagedCourse('lesson', 'lesson_id'), asyncHandler(async (q,s) => {
+    const { lesson_id, version_id } = versionParams.parse(q.params);
+    const body = z.object({ decision: z.enum(['published','rejected']), note: z.string().trim().max(500).default('') }).parse(q.body);
+    s.json(await reviewLessonVersion(lesson_id, version_id, String(q.user.id), body));
+  }));
+const languageCode = z.string().regex(/^[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,3}$/i).transform(value => value.toLowerCase());
+const accessibilityFields = z.object({
+  language_name: z.string().trim().min(1).max(80), transcript: z.string().trim().max(100_000),
+  captions: z.string().trim().max(100_000).refine(value => /^WEBVTT(?:\r?\n|$)/.test(value) && value.includes('-->'), 'Use WebVTT captions.').nullable(),
+});
+courseBuilderRouter.get('/lessons/:lesson_id/accessibility', ...manageLesson, asyncHandler(async (q,s) => {
+  s.set('Cache-Control','private, no-store').json(await readLessonAccessibility(uuid.parse(q.params.lesson_id)));
+}));
+courseBuilderRouter.put('/lessons/:lesson_id/accessibility/:language', ...manageLesson, asyncHandler(async (q,s) => {
+  await saveLessonAccessibility(uuid.parse(q.params.lesson_id), languageCode.parse(q.params.language), accessibilityFields.parse(q.body));
+  s.status(204).end();
+}));
+courseBuilderRouter.put('/assessments/:assessment_id/question-pool', ...manageQuiz, asyncHandler(async (q,s) => {
+  const { question_pool_size } = poolConfig.parse(q.body);
+  s.json(await configureQuizPool(uuid.parse(q.params.assessment_id), question_pool_size));
+}));
+courseBuilderRouter.put('/assessments/:assessment_id/accommodations', ...manageQuiz, asyncHandler(async (q,s) => {
+  const { enrollment_id, time_percent } = accommodation.parse(q.body);
+  await setQuizAccommodation(uuid.parse(q.params.assessment_id), q.managedCourseId, enrollment_id, time_percent);
+  s.status(204).end();
+}));
+courseBuilderRouter.get('/assessments/:assessment_id/item-analysis', ...manageQuiz, asyncHandler(async (q,s) => {
+  s.set('Cache-Control', 'private, no-store').json(await quizItemAnalysis(uuid.parse(q.params.assessment_id)));
+}));
 
 courseBuilderRouter.delete('/questions/:question_id',...admin,requireManagedCourse('question','question_id'),asyncHandler(async(q,s)=>{const n=await prisma.$executeRawUnsafe('DELETE FROM quiz_questions WHERE id=$1::uuid',uuid.parse(q.params.question_id));if(!n)throw new HttpError(404,'Question not found');s.status(204).end();}));
 courseBuilderRouter.post('/sections/:section_id/lessons',...admin,requireManagedCourse('section','section_id'),asyncHandler(async(q,s)=>{const id=uuid.parse(q.params.section_id),b=lesson.parse(q.body);await one('SELECT id FROM course_sections WHERE id=$1::uuid',id);const out=await insert('lessons','section_id',id,b,Object.keys(lesson.shape));out.content_blocks=[];out.assessments=[];s.status(201).json(out);}));

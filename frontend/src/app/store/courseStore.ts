@@ -80,6 +80,8 @@ export interface Course {
   price: number;
   is_free: boolean;
   is_published: boolean;
+  tutor_enabled?: boolean;
+  offline_notes_enabled?: boolean;
   estimated_hours?: number;
   tags?: string;
   instructor_name?: string;

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { HttpError } from '../lib/http-error.js';
 import { prisma } from '../lib/prisma.js';
+import { fillCohortSeats } from './cohort-registration.js';
 
 const postsColumn = `COALESCE((
   SELECT jsonb_agg(post ORDER BY starts_at NULLS LAST,created_at DESC,id)
@@ -10,7 +11,7 @@ const postsColumn = `COALESCE((
 
 export function listCohorts(courseId) {
   return prisma.$queryRawUnsafe(
-    `SELECT h.id,h.title,${postsColumn},COALESCE((
+    `SELECT h.id,h.title,h.self_registration,h.registration_open,h.registration_close,h.seat_limit,${postsColumn},COALESCE((
        SELECT jsonb_agg(cm.enrollment_id) FROM course_cohort_members cm WHERE cm.cohort_id=h.id
      ),'[]'::jsonb) members
      FROM course_cohorts h WHERE h.course_id=$1::uuid ORDER BY h.title,h.id`, courseId,
@@ -36,7 +37,9 @@ export async function createCohort(courseId, title) {
 }
 
 export async function setCohortMember(courseId, cohortId, enrollmentId, include) {
-  const rows = await prisma.$queryRawUnsafe(
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRawUnsafe('SELECT id FROM course_cohorts WHERE id=$1::uuid AND course_id=$2::uuid FOR UPDATE', cohortId, courseId);
+  const rows = await tx.$queryRawUnsafe(
     `WITH eligible AS (
        SELECT h.id cohort_id,e.id enrollment_id FROM course_cohorts h JOIN enrollments e ON e.course_id=h.course_id
        WHERE h.course_id=$1::uuid AND h.id=$2::uuid AND e.id=$3::uuid
@@ -51,6 +54,8 @@ export async function setCohortMember(courseId, cohortId, enrollmentId, include)
      SELECT 1 FROM eligible`, courseId, cohortId, enrollmentId, include,
   );
   if (!rows.length) throw new HttpError(404, 'Cohort or enrollment not found in this course.');
+    await fillCohortSeats(tx, courseId, cohortId);
+  });
 }
 
 export async function addCohortPost(courseId, cohortId, post) {

@@ -69,7 +69,29 @@ describe('document search with mixed embedding sizes', () => {
       { title: 'Old', content: 'unrelated text', embedding: [1, 0, 0], page_number: 1 },
       { title: 'New', content: 'unrelated text', embedding: [0.9, 0.1], page_number: 1 },
     ] : []);
-    const [, sources] = await rag.runClassroom('question', [], '00000000-0000-0000-0000-000000000000', null);
+    const [, sources] = await rag.runChatbot('question', []);
     expect(sources[0].title).toBe('New');
+  });
+});
+
+describe('course tutor citations', () => {
+  const courseId = '00000000-0000-0000-0000-000000000000';
+
+  it('queries only course evidence and returns only citations included in the answer', async () => {
+    db.$queryRawUnsafe.mockResolvedValue([
+      { title: 'Week one', page_number: 4, content: 'Polymorphism allows a shared interface.' },
+      { title: 'Week two', page_number: 8, content: 'Polymorphism differs from inheritance.' },
+    ]);
+    sdk.create.mockResolvedValue({ choices: [{ message: { content: 'Use a shared interface [1].' } }] });
+    const [, sources] = await rag.runClassroom('Explain polymorphism', [], courseId);
+    expect(db.$queryRawUnsafe).toHaveBeenCalledWith(expect.stringContaining("d.scope='course'"), courseId, ['polymorphism']);
+    expect(sources).toEqual([expect.objectContaining({ title: 'Week one', citation: 1, page_number: 4 })]);
+  });
+
+  it('withholds answers with an out-of-range citation and skips generation without evidence', async () => {
+    db.$queryRawUnsafe.mockResolvedValueOnce([]);
+    expect(await rag.runClassroom('Explain polymorphism', [], courseId)).toEqual([expect.stringContaining('could not find'), []]);
+    expect(sdk.create).not.toHaveBeenCalled();
+    expect(rag.citationsInReply('Invalid source [9]', [{ title: 'One' }])).toEqual([]);
   });
 });

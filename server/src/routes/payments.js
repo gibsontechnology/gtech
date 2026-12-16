@@ -4,17 +4,35 @@ import { config } from '../config.js';
 import { requireUser } from '../auth/middleware.js';
 import { asyncHandler, HttpError } from '../lib/http-error.js';
 import { prisma } from '../lib/prisma.js';
-import { capturePayPalOrder, createPayPalOrder, createStripeIntent, getMomoStatus, requestMomoPayment, verifyStripeWebhook } from '../services/payments.js';
-import { failStripeOrder, markReferenceOrderPaid, markStripeOrderPaid } from '../services/order-lifecycle.js';
+import { verifyStripeWebhook } from '../services/payments.js';
+import { markStripeOrderPaid, recordStripePaymentFailure } from '../services/order-lifecycle.js';
 import { failCouponClaim, redeemCouponForPayment } from '../services/course-coupons.js';
+import { checkMomoStoreOrder, confirmPayPalStoreOrder, resumeOrderPayment } from '../services/store-payment-recovery.js';
+import { orderActivityLimiter } from '../middleware/security.js';
 
 export const stripeWebhookRouter=Router(),paymentsRouter=Router();
 const uuid=z.string().uuid();
-const pending=async(id,userId)=>{const rows=await prisma.$queryRawUnsafe('SELECT * FROM orders WHERE id=$1::uuid AND user_id=$2::uuid',id,userId);if(!rows.length)throw new HttpError(404,'Order not found');if(rows[0].payment_status==='completed')throw new HttpError(400,'Order already paid');if(rows[0].status!=='payment_pending'||rows[0].payment_status!=='pending')throw new HttpError(409,'Order is no longer awaiting payment');return rows[0];};
-stripeWebhookRouter.post('/api/v1/payments/stripe/webhook',raw({type:'application/json'}),asyncHandler(async(q,s)=>{const event=verifyStripeWebhook(q.body,q.get('stripe-signature')||''),pi=event.data.object;if(event.type==='payment_intent.succeeded'){const orderId=pi.metadata?.order_id,courseId=pi.metadata?.course_id;if(orderId)await markStripeOrderPaid(pi.id);if(courseId&&pi.metadata?.type==='course_purchase'){const rows=await prisma.$queryRawUnsafe("UPDATE course_payments SET status='paid' WHERE payment_intent_id=$1 AND status<>'paid' RETURNING user_id,course_id",pi.id);if(rows.length){await redeemCouponForPayment(pi.id);await prisma.$executeRawUnsafe("INSERT INTO enrollments(id,user_id,course_id,status,progress_percent,enrolled_at) SELECT gen_random_uuid(),$1::uuid,$2::uuid,'active',0,NOW() WHERE NOT EXISTS(SELECT 1 FROM enrollments WHERE user_id=$1::uuid AND course_id=$2::uuid)",String(rows[0].user_id),String(rows[0].course_id));}}}else if(event.type==='payment_intent.payment_failed'){await failStripeOrder(pi.id);await failCouponClaim(pi.id);await prisma.$executeRawUnsafe("UPDATE course_payments SET status='failed' WHERE payment_intent_id=$1 AND status<>'paid'",pi.id);}s.json({received:true});}));
-paymentsRouter.post('/stripe/intent/:id',requireUser,asyncHandler(async(q,s)=>{const order=await pending(uuid.parse(q.params.id),String(q.user.id)),result=await createStripeIntent(order.total,{order_id:String(order.id),user_id:String(q.user.id)});await prisma.$executeRawUnsafe("UPDATE orders SET payment_intent_id=$1,payment_provider='stripe',updated_at=NOW() WHERE id=$2::uuid",result.payment_intent_id,String(order.id));s.json({order_id:order.id,provider:'stripe',client_secret:result.client_secret,approval_url:null,payment_reference:null,amount:String(order.total),currency:config.PAYMENT_CURRENCY});}));
-paymentsRouter.post('/paypal/intent/:id',requireUser,asyncHandler(async(q,s)=>{const order=await pending(uuid.parse(q.params.id),String(q.user.id)),result=await createPayPalOrder(order.total,String(order.id));await prisma.$executeRawUnsafe("UPDATE orders SET payment_reference=$1,payment_provider='paypal',updated_at=NOW() WHERE id=$2::uuid",result.paypal_order_id,String(order.id));s.json({order_id:order.id,provider:'paypal',client_secret:null,approval_url:result.approval_url,payment_reference:result.paypal_order_id,amount:String(order.total),currency:config.PAYMENT_CURRENCY});}));
-paymentsRouter.post('/paypal/capture/:id',requireUser,asyncHandler(async(q,s)=>{const result=await capturePayPalOrder(q.params.id);if(result.status==='COMPLETED')await markReferenceOrderPaid(q.params.id,String(q.user.id));s.json(result);}));
-paymentsRouter.post('/momo/intent/:id',requireUser,asyncHandler(async(q,s)=>{const order=await pending(uuid.parse(q.params.id),String(q.user.id)),phone=z.string().trim().min(7).max(30).parse(q.query.phone_number);const reference=await requestMomoPayment(order.total,phone,String(order.id));await prisma.$executeRawUnsafe("UPDATE orders SET payment_reference=$1,payment_provider='momo',updated_at=NOW() WHERE id=$2::uuid",reference,String(order.id));s.json({order_id:order.id,provider:'momo',client_secret:null,approval_url:null,payment_reference:reference,amount:String(order.total),currency:config.PAYMENT_CURRENCY});}));
-paymentsRouter.post('/momo/callback',asyncHandler(async(q,s)=>{if(!config.MOMO_CALLBACK_SECRET)throw new HttpError(503,'MoMo callback is not configured');if(String(q.query.secret??'')!==config.MOMO_CALLBACK_SECRET)throw new HttpError(403,'Invalid callback secret');const reference=q.body.externalId||q.body.financialTransactionId;if(!reference)return s.json({status:'ignored'});const status=await getMomoStatus(reference);if(status.status==='SUCCESSFUL')await markReferenceOrderPaid(reference);s.json({status:'ok'});}));
-paymentsRouter.get('/momo/status/:reference',requireUser,asyncHandler(async(q,s)=>{const reference=q.params.reference,owned=await prisma.$queryRawUnsafe("SELECT 1 FROM orders WHERE payment_reference=$1 AND user_id=$2::uuid AND payment_provider='momo'",reference,String(q.user.id));if(!owned.length)throw new HttpError(404,'Payment reference not found');s.json(await getMomoStatus(reference));}));
+stripeWebhookRouter.post('/api/v1/payments/stripe/webhook',raw({type:'application/json'}),asyncHandler(async(q,s)=>{const event=verifyStripeWebhook(q.body,q.get('stripe-signature')||''),pi=event.data.object;if(event.type==='payment_intent.succeeded'){const orderId=pi.metadata?.order_id,courseId=pi.metadata?.course_id;if(orderId)await markStripeOrderPaid(pi.id, pi);if(courseId&&pi.metadata?.type==='course_purchase'){const rows=await prisma.$queryRawUnsafe("UPDATE course_payments SET status='paid' WHERE payment_intent_id=$1 AND status<>'paid' RETURNING user_id,course_id",pi.id);if(rows.length){await redeemCouponForPayment(pi.id);await prisma.$executeRawUnsafe("INSERT INTO enrollments(id,user_id,course_id,status,progress_percent,enrolled_at) SELECT gen_random_uuid(),$1::uuid,$2::uuid,'active',0,NOW() WHERE NOT EXISTS(SELECT 1 FROM enrollments WHERE user_id=$1::uuid AND course_id=$2::uuid)",String(rows[0].user_id),String(rows[0].course_id));}}}else if(event.type==='payment_intent.payment_failed'){if(pi.metadata?.order_id)await recordStripePaymentFailure(pi.id);await failCouponClaim(pi.id);await prisma.$executeRawUnsafe("UPDATE course_payments SET status='failed' WHERE payment_intent_id=$1 AND status<>'paid'",pi.id);}s.json({received:true});}));
+const paypalId = z.string().regex(/^[A-Z0-9]{1,36}$/);
+const phoneNumber = z.string().trim().regex(/^\+?[0-9][0-9\s()-]{6,28}$/).optional();
+for (const provider of ['stripe','paypal','momo']) {
+  paymentsRouter.post(`/${provider}/intent/:id`, requireUser, orderActivityLimiter, asyncHandler(async (q,s) => {
+    const phone = provider === 'momo' ? phoneNumber.parse(q.query.phone_number) : undefined;
+    const result = await resumeOrderPayment(uuid.parse(q.params.id), String(q.user.id), provider, phone);
+    s.set('Cache-Control', 'private, no-store').json(result);
+  }));
+}
+paymentsRouter.post('/paypal/capture/:id', requireUser, orderActivityLimiter, asyncHandler(async (q,s) => {
+  s.json(await confirmPayPalStoreOrder(paypalId.parse(q.params.id), String(q.user.id)));
+}));
+paymentsRouter.post('/momo/callback', asyncHandler(async (q,s) => {
+  if (!config.MOMO_CALLBACK_SECRET) throw new HttpError(503,'MoMo callback is not configured');
+  if (String(q.query.secret ?? '') !== config.MOMO_CALLBACK_SECRET) throw new HttpError(403,'Invalid callback secret');
+  const reference = uuid.safeParse(q.body?.externalId);
+  if (!reference.success) return s.json({ status: 'ignored' });
+  await checkMomoStoreOrder(reference.data);
+  s.json({ status: 'ok' });
+}));
+paymentsRouter.get('/momo/status/:reference', requireUser, orderActivityLimiter, asyncHandler(async (q,s) => {
+  s.set('Cache-Control', 'private, no-store').json(await checkMomoStoreOrder(uuid.parse(q.params.reference), String(q.user.id)));
+}));

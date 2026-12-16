@@ -10,6 +10,7 @@ import { ContentBlockRenderer } from '../../components/course/ContentBlockRender
 import { QuizPlayer } from '../../components/course/QuizPlayer';
 import { AssignmentViewer } from '../../components/course/AssignmentViewer';
 import { LessonDiscussion } from '../../components/course/LessonDiscussion';
+import { LessonTranscripts, useLessonResources } from '../../components/course/LessonAccessibility';
 import { ClassroomAssistant } from '../../components/classroom-assistant';
 import { useCourseStore, type Course, type Lesson } from '../../store/courseStore';
 import { useAuthStore } from '../../store/authStore';
@@ -56,6 +57,7 @@ export function CoursePlayer() {
   const [lessonLoading, setLessonLoading] = useState(false);
   const [completionModal, setCompletionModal] = useState<{ certNumber: string; courseTitle: string; badgeIssued: boolean } | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const resources = useLessonResources(isAuthenticated ? courseId : undefined, lessonId);
   const saveInterval = useRef<ReturnType<typeof setInterval>>();
 
   // ── Auth guard ────────────────────────────────────────────────────────────────
@@ -99,14 +101,14 @@ export function CoursePlayer() {
   // ── Load lesson detail ────────────────────────────────────────────────────────
   useEffect(() => {
     if (!courseId || !lessonId) return;
+    let active = true;
+    setCurrentLesson(null);
     setLessonLoading(true);
     api.get<Lesson>(`/courses/${courseId}/lessons/${lessonId}`)
-      .then(setCurrentLesson)
-      .catch(() => {
-        const lesson = getAllLessons(currentCourse!).find((l) => l.id === lessonId);
-        if (lesson) setCurrentLesson(lesson);
-      })
-      .finally(() => setLessonLoading(false));
+      .then(lesson => { if (active) setCurrentLesson(lesson); })
+      .catch(() => { if (active) setCurrentLesson(null); })
+      .finally(() => { if (active) setLessonLoading(false); });
+    return () => { active = false; };
   }, [courseId, lessonId]);
 
   // ── Restore video position ────────────────────────────────────────────────────
@@ -377,7 +379,7 @@ export function CoursePlayer() {
             <Button size="sm" variant="outline" disabled={!nextLesson} onClick={() => nextLesson && goToLesson(nextLesson)}>
               <ChevronRight className="w-4 h-4" />
             </Button>
-            <Button
+            {course.tutor_enabled !== false && <Button
               size="sm"
               variant={assistantOpen ? 'default' : 'outline'}
               onClick={() => setAssistantOpen((v) => !v)}
@@ -386,7 +388,7 @@ export function CoursePlayer() {
             >
               <Bot className="w-4 h-4" />
               <span className="hidden sm:inline">Assistant</span>
-            </Button>
+            </Button>}
           </div>
         </div>
 
@@ -411,9 +413,15 @@ export function CoursePlayer() {
                     ref={videoRef}
                     src={currentLesson.video_url}
                     controls
+                    preload="metadata"
+                    aria-label={currentLesson.title}
                     className="w-full h-full"
                     onEnded={handleVideoEnded}
-                  />
+                  >
+                    {resources?.rows.map(row => resources.tracks[row.language] && <track
+                      key={row.language} kind="captions" srcLang={row.language} label={row.language_name}
+                      src={resources.tracks[row.language]} />)}
+                  </video>
                 </div>
               )}
 
@@ -426,6 +434,7 @@ export function CoursePlayer() {
                 )}
 
               {/* ── Rich content blocks ── */}
+              {resources && <LessonTranscripts rows={resources.rows} title={currentLesson.title} />}
               {hasContentBlocks && (
                 <div className="mb-8 space-y-0">
                   {currentLesson.content_blocks!
@@ -495,7 +504,7 @@ export function CoursePlayer() {
 
       {/* ── Right panel: Classroom Assistant ── */}
       <AnimatePresence>
-        {assistantOpen && (
+        {course.tutor_enabled !== false && assistantOpen && (
           <motion.aside
             initial={{ width: 0, opacity: 0 }}
             animate={{ width: 380, opacity: 1 }}

@@ -29,6 +29,7 @@ export function Navbar() {
   const user = useAuthStore((s) => s.user);
   const clearAuth = useAuthStore((s) => s.clearAuth);
   const isAdmin = user?.is_admin === true;
+  const canManageOrders = useAuthStore((state) => state.hasPermission('manage_ecommerce'));
   const canTeach = useAuthStore((state) => state.hasPermission('manage_courses', 'manage_own_courses'));
 
   const navItems = [
@@ -267,14 +268,14 @@ export function Navbar() {
                       <Link to="/admin/courses/teaching" onClick={() => setUserMenuOpen(false)}
                         className="block px-3 py-2 text-sm hover:bg-black/5">Teaching courses</Link>
                     )}
-                    {isAdmin && (
+                    {(isAdmin || canManageOrders) && (
                       <Link
                         to="/admin"
                         onClick={() => setUserMenuOpen(false)}
                         className="flex items-center space-x-2 px-3 py-2 text-sm hover:bg-black/5 transition-colors"
                       >
                         <User className="w-4 h-4" />
-                        <span>Dashboard</span>
+                        <span>{isAdmin ? 'Dashboard' : 'Manage orders'}</span>
                       </Link>
                     )}
                     <button
@@ -402,9 +403,9 @@ export function Navbar() {
                   {canTeach && <Button asChild variant="ghost" size="sm">
                     <Link to="/admin/courses/teaching" onClick={() => setIsOpen(false)}>Teaching courses</Link>
                   </Button>}
-                  {isAdmin && (
+                  {(isAdmin || canManageOrders) && (
                     <Link to="/admin" onClick={() => setIsOpen(false)}>
-                      <Button variant="default" size="sm">Dashboard</Button>
+                      <Button variant="default" size="sm">{isAdmin ? 'Dashboard' : 'Manage orders'}</Button>
                     </Link>
                   )}
                   <Button variant="ghost" size="sm" onClick={handleLogout} className="text-red-600 hover:bg-red-50">

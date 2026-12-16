@@ -9,6 +9,8 @@ type Source = {
   url?: string | null;
   snippet: string;
   source_type: 'document' | 'web';
+  citation?: number;
+  page_number?: number | null;
 };
 
 type Message = {
@@ -145,7 +147,8 @@ export function ClassroomAssistant({ courseId, courseTitle }: { courseId: string
                     <div key={i} className="flex items-start gap-2 text-xs bg-white/60 rounded-lg px-3 py-2">
                       <BookOpen className="w-3 h-3 mt-0.5 flex-shrink-0 text-primary/70" />
                       <div className="min-w-0">
-                        <p className="font-medium text-black/70 truncate">{s.title}</p>
+                        <p className="font-medium text-black/70">{s.citation && `[${s.citation}] `}{s.title}
+                          {s.page_number != null && ` · Page ${s.page_number}`}</p>
                         <p className="text-black/45 mt-0.5 line-clamp-2">{s.snippet}</p>
                         {s.url && (
                           <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-primary flex items-center gap-1 mt-0.5 hover:underline">

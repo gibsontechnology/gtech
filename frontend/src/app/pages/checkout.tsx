@@ -21,9 +21,24 @@ type Provider = 'stripe' | 'paypal' | 'momo';
 interface OrderResponse {
   id: string;
   total: number;
+  subtotal: string;
+  tax: string;
+  items: { id: string; product_name: string; variant_title?: string; quantity: number; total_price: string }[];
   status: string;
   payment_status: string;
+  payment_provider?: Provider;
+  payment_currency?: string;
+  phone_number?: string | null;
+  shipping_amount: string;
+  shipping_method: ShippingRate | null;
+  discount_amount: string;
+  promotion: Promotion | null;
 }
+
+type Promotion = { id: string; name: string; code: string | null };
+type Pricing = { subtotal: string; discount: string; tax: string; total: string; promotion: Promotion | null };
+type ShippingRate = { id: string; service: string; amount: string };
+type ShippingOptions = { configured: boolean; rates: ShippingRate[] };
 
 interface PaymentIntentResponse {
   order_id: string;
@@ -31,6 +46,7 @@ interface PaymentIntentResponse {
   client_secret?: string;
   approval_url?: string;
   payment_reference?: string;
+  payment_complete?: boolean;
   amount: number;
 }
 
@@ -70,6 +86,7 @@ function CheckoutInner() {
     lastName: '',
     address: '',
     city: '',
+    country: 'Liberia',
     zip: '',
     phone: '',
   });
@@ -78,37 +95,99 @@ function CheckoutInner() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [cartReady, setCartReady] = useState(false);
+  const [couponDraft, setCouponDraft] = useState('');
+  const [couponCode, setCouponCode] = useState('');
+  const [pricing, setPricing] = useState<Pricing>();
+  const [pricingLoading, setPricingLoading] = useState(true);
+  const [pricingError, setPricingError] = useState('');
+  const [pricingRefresh, setPricingRefresh] = useState(0);
+  const [shipping, setShipping] = useState<{ key: string; options: ShippingOptions }>();
+  const [rateId, setRateId] = useState('');
+  const [shippingLoading, setShippingLoading] = useState(false);
+  const [shippingError, setShippingError] = useState('');
+  const [shippingRefresh, setShippingRefresh] = useState(0);
+  const country = billing.country.trim();
+  const city = billing.city.trim();
+  const shippingKey = JSON.stringify([country, city]);
+  const rates = shipping?.key === shippingKey ? shipping.options : undefined;
+  const rate = rates?.rates.find((option) => option.id === rateId);
+  const cartHasUnavailableItems = cart?.items.some((item) => item.available === false);
   const paypalToken = searchParams.get('token');
+  const resumeOrderId = searchParams.get('resume');
   const isPaypalReturn = searchParams.get('paypal') === 'success' && Boolean(paypalToken);
 
   useEffect(() => {
-    if (!isAuthenticated || isPaypalReturn) {
+    if (!isAuthenticated || isPaypalReturn || resumeOrderId) {
       setCartReady(true);
       return;
     }
     let active = true;
     fetchCart().finally(() => { if (active) setCartReady(true); });
     return () => { active = false; };
-  }, [isAuthenticated, isPaypalReturn, fetchCart]);
+  }, [isAuthenticated, isPaypalReturn, resumeOrderId, fetchCart]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !resumeOrderId) return;
+    let active = true;
+    setLoading(true);
+    setError('');
+    api.get<OrderResponse>(`/ecommerce/orders/${encodeURIComponent(resumeOrderId)}`)
+      .then(existing => {
+        if (!active) return;
+        if (existing.payment_status === 'completed') { navigate('/store/orders', { replace: true }); return; }
+        if (existing.status !== 'payment_pending' || existing.payment_status !== 'pending' || !existing.payment_provider) {
+          throw new Error('This order is no longer awaiting payment.');
+        }
+        setOrder(existing);
+        setProvider(existing.payment_provider);
+        setBilling(current => ({ ...current, phone: existing.phone_number ?? '' }));
+        setStep('payment');
+      })
+      .catch((failure: Error) => { if (active) setError(failure.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [isAuthenticated, resumeOrderId, navigate]);
 
   useEffect(() => {
     if (!isAuthenticated) navigate('/login', { replace: true });
   }, [isAuthenticated, navigate]);
 
   useEffect(() => {
-    if (!isAuthenticated || !cartReady || isPaypalReturn) return;
+    if (!isAuthenticated || !cartReady || isPaypalReturn || resumeOrderId || order) return;
     if (!cart || cart.items.length === 0) navigate('/store/cart', { replace: true });
-  }, [isAuthenticated, cartReady, isPaypalReturn, cart, navigate]);
+  }, [isAuthenticated, cartReady, isPaypalReturn, resumeOrderId, cart, navigate, order]);
+
+  useEffect(() => {
+    if (!isAuthenticated || isPaypalReturn || country.length < 2 || city.length < 2) return;
+    let active = true;
+    setShippingLoading(true);
+    setShippingError('');
+    const timer = window.setTimeout(async () => {
+      try {
+        const query = new URLSearchParams({ country, city });
+        const options = await api.get<ShippingOptions>(`/ecommerce/shipping/options?${query}`);
+        if (!active) return;
+        setShipping({ key: shippingKey, options });
+        setRateId((current) => options.rates.some((option) => option.id === current)
+          ? current : options.rates.length === 1 ? options.rates[0].id : '');
+      } catch {
+        if (active) setShippingError('Unable to load shipping rates.');
+      } finally {
+        if (active) setShippingLoading(false);
+      }
+    }, 400);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [isAuthenticated, isPaypalReturn, country, city, shippingKey, shippingRefresh]);
 
   useEffect(() => {
     if (!isAuthenticated || !isPaypalReturn || !paypalToken) return;
     let active = true;
     setLoading(true);
     setError('');
-    api.post(`/payments/paypal/capture/${encodeURIComponent(paypalToken)}`, {})
-      .then(() => {
+    api.post<{ status: string }>(`/payments/paypal/capture/${encodeURIComponent(paypalToken)}`, {})
+      .then(({ status }) => {
         if (!active) return;
-        clearCart();
+        if (status !== 'COMPLETED') throw new Error('PayPal is still processing this payment. Check Order History for updates.');
         navigate('/store/orders', { replace: true });
       })
       .catch((err: Error) => { if (active) setError(err.message || 'PayPal payment could not be confirmed.'); })
@@ -116,7 +195,23 @@ function CheckoutInner() {
     return () => { active = false; };
   }, [isAuthenticated, isPaypalReturn, paypalToken, clearCart, navigate]);
 
-  if (!isAuthenticated || !cartReady || isPaypalReturn || !cart || cart.items.length === 0) {
+  useEffect(() => {
+    if (!isAuthenticated || !cartReady || !cart?.items.length || isPaypalReturn || order) return;
+    let active = true;
+    setPricingLoading(true);
+    setPricingError('');
+    setPricing(undefined);
+    const query = couponCode ? '?' + new URLSearchParams({ code: couponCode }) : '';
+    api.get<Pricing>('/ecommerce/cart/promotion' + query)
+      .then((result) => { if (active) setPricing(result); })
+      .catch((failure) => {
+        if (active) setPricingError(failure instanceof Error ? failure.message : 'Unable to check promotions.');
+      })
+      .finally(() => { if (active) setPricingLoading(false); });
+    return () => { active = false; };
+  }, [isAuthenticated, cartReady, cart, isPaypalReturn, order, couponCode, pricingRefresh]);
+
+  if (!isAuthenticated || !cartReady || isPaypalReturn || (!order && !cart?.items.length)) {
     return (
       <div className="min-h-screen pt-32 text-center">
         <p className="text-black/60">{error || (isPaypalReturn ? 'Confirming your PayPal payment…' : 'Loading checkout…')}</p>
@@ -127,9 +222,20 @@ function CheckoutInner() {
   const handleBillingChange = (e: React.ChangeEvent<HTMLInputElement>) =>
     setBilling((p) => ({ ...p, [e.target.id]: e.target.value }));
 
+  const refreshPricing = (code: string) => {
+    setPricing(undefined);
+    setPricingLoading(true);
+    setCouponCode(code);
+    setPricingRefresh((current) => current + 1);
+  };
+
+  const quoteTotal = pricing && rates && (!rates.configured || rate)
+    ? Math.round(Number(pricing.total) * 100) + Math.round(Number(rate?.amount ?? 0) * 100) : null;
+
   // Step 1 → 2: create the order
   const handleBillingNext = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!rates || (rates.configured && !rate) || cartHasUnavailableItems || !pricing || pricingLoading) return;
     setError('');
     setLoading(true);
     try {
@@ -142,11 +248,17 @@ function CheckoutInner() {
           address: billing.address,
           city: billing.city,
           postal_code: billing.zip,
-          country: 'Liberia',
+          country,
+        },
+        shipping_selection: rate && { rate_id: rate.id, amount: rate.amount },
+        coupon_code: couponCode || undefined,
+        expected_pricing: {
+          subtotal: pricing.subtotal, discount: pricing.discount, tax: pricing.tax,
+          promotion_id: pricing.promotion?.id ?? null,
         },
       });
       setOrder(created);
-      setStep('payment');
+      setStep(Number(created.total) === 0 && created.payment_status === 'completed' ? 'confirm' : 'payment');
     } catch (err: any) {
       setError(err.message || 'Failed to create order.');
     } finally {
@@ -173,6 +285,8 @@ function CheckoutInner() {
 
         // 1. Create the PaymentIntent on the server
         const result = await api.post<PaymentIntentResponse>(`/payments/stripe/intent/${order.id}`, {});
+        if (result.payment_complete) { setIntent(result); setStep('confirm'); return; }
+        if (!result.client_secret) throw new Error('Card payment is temporarily unavailable.');
 
         // 2. Confirm the card payment client-side using the returned client_secret
         const { error: stripeError, paymentIntent } = await stripe.confirmCardPayment(
@@ -186,7 +300,7 @@ function CheckoutInner() {
         }
 
         if (paymentIntent?.status === 'succeeded') {
-          clearCart();
+          if (!resumeOrderId) clearCart();
           setIntent(result);
           setStep('confirm');
         } else {
@@ -198,6 +312,7 @@ function CheckoutInner() {
           window.location.href = result.approval_url;
           return;
         }
+        if (!result.payment_complete) throw new Error('PayPal is still processing this payment.');
         setIntent(result);
         setStep('confirm');
       } else if (provider === 'momo') {
@@ -221,11 +336,16 @@ function CheckoutInner() {
 
   // Step 3: navigate to orders (Stripe cart already cleared; MOMO/PayPal clear here)
   const handleConfirm = () => {
-    clearCart();
+    if (!resumeOrderId) clearCart();
     navigate('/store/orders');
   };
 
   const stepIndex = STEPS.findIndex((s) => s.id === step);
+  const summaryItems = order?.items ?? cart?.items.map((item) => ({
+    id: item.id, product_name: item.product.name, variant_title: item.variant_title,
+    quantity: item.quantity,
+    total_price: (Number(item.unit_price ?? item.product.discounted_price ?? item.product.price) * item.quantity).toFixed(2),
+  })) ?? [];
 
   return (
     <div className="min-h-screen pt-24 pb-20 px-4 sm:px-6 lg:px-8">
@@ -266,7 +386,11 @@ function CheckoutInner() {
               <AnimatePresence mode="wait">
 
                 {/* ── Step 1: Billing ── */}
-                {step === 'billing' && (
+                {resumeOrderId && step === 'billing' && <GlassCard className="space-y-3 p-5">
+                  <p role="status">{loading ? 'Loading order…' : error}</p>
+                  <Link to="/store/orders" className="text-sm underline">Return to order history</Link>
+                </GlassCard>}
+                {step === 'billing' && !resumeOrderId && (
                   <motion.form
                     key="billing"
                     initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}
@@ -301,9 +425,14 @@ function CheckoutInner() {
                             <Input id="city" className="mt-1.5" value={billing.city} onChange={handleBillingChange} required />
                           </div>
                           <div>
-                            <Label htmlFor="zip">ZIP Code *</Label>
-                            <Input id="zip" className="mt-1.5" value={billing.zip} onChange={handleBillingChange} required />
+                          <Label htmlFor="zip">Postal code</Label>
+                          <Input id="zip" className="mt-1.5" value={billing.zip} onChange={handleBillingChange} maxLength={30} />
                           </div>
+                        </div>
+                        <div>
+                          <Label htmlFor="country">Country *</Label>
+                          <Input id="country" autoComplete="country-name" className="mt-1.5" value={billing.country}
+                            onChange={handleBillingChange} required minLength={2} maxLength={80} />
                         </div>
                         <div>
                           <Label htmlFor="phone">Phone (required for Mobile Money)</Label>
@@ -313,6 +442,51 @@ function CheckoutInner() {
                     </GlassCard>
 
                     <GlassCard className="p-6">
+                      <h2 className="text-xl mb-3">Delivery</h2>
+                      {(country.length < 2 || city.length < 2) && <p className="text-sm">Enter your city and country for delivery options.</p>}
+                      {country.length >= 2 && city.length >= 2 && shippingLoading && <p role="status" className="text-sm">Checking delivery options…</p>}
+                      {shippingError && country.length >= 2 && city.length >= 2 && <p role="alert" className="text-sm">{shippingError}</p>}
+                      {rates && !shippingLoading && !shippingError && (rates.configured ? (
+                        rates.rates.length ? <label className="text-sm">Delivery service
+                          <select className="ml-2 rounded border p-2" value={rateId} onChange={(event) => setRateId(event.target.value)}>
+                            <option value="">Select a service</option>
+                            {rates.rates.map((option) => <option key={option.id} value={option.id}>{option.service} · ${option.amount}</option>)}
+                          </select>
+                        </label> : <p className="text-sm">Delivery is unavailable for this destination.</p>
+                      ) : <p className="text-sm">No separate delivery charge.</p>)}
+                      {country.length >= 2 && city.length >= 2 && <Button type="button" size="sm" variant="outline" className="mt-2"
+                        disabled={shippingLoading} onClick={() => setShippingRefresh((current) => current + 1)}>Refresh delivery rates</Button>}
+                    </GlassCard>
+
+                    <GlassCard className="p-6">
+                      <h2 className="text-xl mb-3">Promotions</h2>
+                      <label htmlFor="coupon-code" className="text-sm font-medium">Coupon code</label>
+                      <div className="mt-1 flex flex-wrap gap-2">
+                        <Input id="coupon-code" value={couponDraft} maxLength={40} placeholder="Enter a code"
+                          disabled={loading} className="max-w-60"
+                          onChange={(event) => setCouponDraft(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key !== 'Enter') return;
+                            event.preventDefault();
+                            if (!pricingLoading && /^[A-Z0-9-]{3,40}$/i.test(couponDraft.trim())) {
+                              refreshPricing(couponDraft.trim().toUpperCase());
+                            }
+                          }} />
+                        <Button type="button" variant="outline" disabled={loading || pricingLoading || !/^[A-Z0-9-]{3,40}$/i.test(couponDraft.trim())}
+                          onClick={() => refreshPricing(couponDraft.trim().toUpperCase())}>Apply coupon</Button>
+                        {couponCode && <Button type="button" variant="ghost" disabled={loading || pricingLoading} onClick={() => {
+                          setCouponDraft('');
+                          refreshPricing('');
+                        }}>Remove coupon</Button>}
+                      </div>
+                      {pricingLoading && <p role="status" className="mt-2 text-sm">Checking promotions…</p>}
+                      {pricingError && <p role="alert" className="mt-2 text-sm text-destructive">{pricingError}</p>}
+                      {pricing?.promotion && <p className="mt-2 text-sm">{pricing.promotion.name} applied</p>}
+                      {(pricingError || error) && <Button type="button" variant="ghost" size="sm" className="mt-1"
+                        disabled={loading || pricingLoading} onClick={() => refreshPricing(couponCode)}>Refresh pricing</Button>}
+                    </GlassCard>
+
+                    {quoteTotal !== 0 && <GlassCard className="p-6">
                       <h2 className="text-xl mb-5">Payment Method</h2>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         {([
@@ -340,11 +514,15 @@ function CheckoutInner() {
                           );
                         })}
                       </div>
-                    </GlassCard>
+                    </GlassCard>}
 
                     {error && <p className="text-sm text-red-500">{error}</p>}
-                    <Button type="submit" size="lg" className="w-full" disabled={loading}>
-                      {loading ? 'Creating order…' : 'Continue to Payment'}
+                    {cartHasUnavailableItems && <p role="alert" className="text-sm">
+                      <Link to="/store/cart" className="underline">Adjust unavailable cart items</Link> to continue.
+                    </p>}
+                    <Button type="submit" size="lg" className="w-full" disabled={loading || shippingLoading || Boolean(shippingError)
+                      || !rates || (rates.configured && !rate) || cartHasUnavailableItems || pricingLoading || !pricing}>
+                      {loading ? 'Creating order…' : quoteTotal === 0 ? 'Place order' : 'Continue to Payment'}
                       <ArrowRight className="ml-2 w-4 h-4" />
                     </Button>
                   </motion.form>
@@ -404,9 +582,6 @@ function CheckoutInner() {
 
                     {error && <p className="text-sm text-red-500">{error}</p>}
                     <div className="flex gap-3">
-                      <Button variant="outline" onClick={() => setStep('billing')} disabled={loading}>
-                        <ArrowLeft className="mr-2 w-4 h-4" /> Back
-                      </Button>
                       <Button
                         className="flex-1"
                         size="lg"
@@ -432,13 +607,14 @@ function CheckoutInner() {
                       <div className="flex items-center gap-3 mb-4">
                         <CheckCircle className="w-6 h-6 text-green-500" />
                         <h2 className="text-xl">
-                          {provider === 'stripe' ? 'Payment Successful' :
+                          {Number(order?.total) === 0 ? 'Order Confirmed' : provider === 'stripe' ? 'Payment Successful' :
                            provider === 'momo' ? 'Payment Request Sent' :
                            'Order Confirmed'}
                         </h2>
                       </div>
 
-                      {provider === 'stripe' && (
+                      {Number(order?.total) === 0 && <p className="text-sm text-black/60">Your total was zero. Your order is now being processed.</p>}
+                      {Number(order?.total) !== 0 && provider === 'stripe' && (
                         <div className="space-y-3 text-sm text-black/60">
                           <p>Your payment was confirmed successfully. Your order is now being processed.</p>
                           <p className="text-xs text-black/40">Order ID: {order?.id}</p>
@@ -472,23 +648,35 @@ function CheckoutInner() {
               <GlassCard className="p-6 sticky top-24">
                 <h2 className="text-xl mb-5">Order Summary</h2>
                 <div className="space-y-3 mb-5">
-                  {cart.items.map((item) => (
+                  {summaryItems.map((item) => (
                     <div key={item.id} className="flex justify-between text-sm">
-                      <span className="text-black/70 truncate flex-1 mr-2">{item.product.name} ×{item.quantity}</span>
-                      <span>${(Number(item.product.price) * item.quantity).toFixed(2)}</span>
+                      <span className="text-black/70 truncate flex-1 mr-2">
+                        {item.product_name}{item.variant_title && ` · ${item.variant_title}`} ×{item.quantity}
+                      </span>
+                      <span>${Number(item.total_price).toFixed(2)}</span>
                     </div>
                   ))}
                 </div>
                 <div className="border-t border-black/10 pt-3 space-y-2">
                   <div className="flex justify-between text-sm text-black/60">
-                    <span>Subtotal</span><span>${Number(cart.subtotal).toFixed(2)}</span>
+                    <span>Subtotal</span><span>${Number(order?.subtotal ?? pricing?.subtotal ?? cart?.subtotal ?? 0).toFixed(2)}</span>
+                  </div>
+                  {Number(order?.discount_amount ?? pricing?.discount ?? 0) > 0 && <div className="flex justify-between gap-2 text-sm text-black/60">
+                    <span>{order?.promotion?.name ?? pricing?.promotion?.name ?? 'Discount'}</span>
+                    <span>−${Number(order?.discount_amount ?? pricing?.discount).toFixed(2)}</span>
+                  </div>}
+                  <div className="flex justify-between text-sm text-black/60">
+                    <span>Tax</span><span>${Number(order?.tax ?? pricing?.tax ?? cart?.tax ?? 0).toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between text-sm text-black/60">
-                    <span>Tax</span><span>${Number(cart.tax).toFixed(2)}</span>
+                    <span>{order?.shipping_method?.service ?? rate?.service ?? 'Delivery'}</span>
+                    <span>{order || rate || rates?.configured === false
+                      ? `$${Number(order?.shipping_amount ?? rate?.amount ?? 0).toFixed(2)}` : 'Pending destination'}</span>
                   </div>
                   <div className="flex justify-between text-lg font-medium pt-1 border-t border-black/10">
                     <span>Total</span>
-                    <span className="text-primary">${Number(cart.total).toFixed(2)}</span>
+                    <span className="text-primary">{order || quoteTotal !== null
+                      ? `$${Number(order?.total ?? (quoteTotal ?? 0) / 100).toFixed(2)}` : 'Pending quote'}</span>
                   </div>
                 </div>
                 <div className="mt-5 pt-4 border-t border-black/10">

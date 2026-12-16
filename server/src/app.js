@@ -42,6 +42,7 @@ export function createApp() {
   app.use('/api/v1/admin', adminRouter);
   app.use('/api/v1', aiRouter);
   app.use('/api/v1/courses', coursesRouter);
+  app.use('/media/ai-docs', notFound);
   app.use('/media', express.static(mediaRoot, { fallthrough: false }));
 
   const frontendDist = path.resolve(projectRoot, 'frontend/dist');

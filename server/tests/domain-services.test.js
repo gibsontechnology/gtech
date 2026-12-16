@@ -52,12 +52,16 @@ describe('order inventory lifecycle',()=>{
   it('records the reserved stock balance in the checkout transaction', async () => {
     const tx = {$queryRawUnsafe:vi.fn(), $executeRawUnsafe:vi.fn()};
     tx.$queryRawUnsafe
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{product_id:'product-1',quantity:2,stock_quantity:3,in_stock:true,is_active:true,price:10}])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{configured:false,rates:[]}])
       .mockResolvedValueOnce([{stock_quantity:1}])
       .mockResolvedValueOnce([{status:'payment_pending'}]);
     db.$transaction.mockImplementation((work)=>work(tx));
     await expect(createOrderFromCart({userId:'user-1',shippingAddress:{}})).resolves.toMatchObject({status:'payment_pending'});
-    expect(tx.$executeRawUnsafe).toHaveBeenCalledWith(expect.stringContaining('order_inventory_movements'),expect.any(String),expect.any(String),'product-1','reserved',-2,1);
+    expect(tx.$executeRawUnsafe).toHaveBeenCalledWith(expect.stringContaining('order_inventory_movements'),expect.any(String),expect.any(String),'product-1',null,'reserved',-2,1);
   });
   it('restores reserved stock and records one release across cancellation retries', async () => {
     const cancelled = {id:'order-1',status:'cancelled'};
@@ -66,15 +70,19 @@ describe('order inventory lifecycle',()=>{
       .mockResolvedValueOnce([{status:'payment_pending',payment_status:'pending'}])
       .mockResolvedValueOnce([cancelled])
       .mockResolvedValueOnce([{product_id:'product-1',quantity:2}])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{stock_quantity:3}])
       .mockResolvedValueOnce([cancelled]);
     db.$transaction.mockImplementation((work)=>work(tx));
     await expect(cancelUnpaidOrder('order-1')).resolves.toEqual(cancelled);
     await expect(cancelUnpaidOrder('order-1')).resolves.toEqual(cancelled);
-    expect(tx.$executeRawUnsafe).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('order_inventory_movements'),expect.any(String),'order-1','product-1','released',2,3);
+    expect(tx.$executeRawUnsafe).toHaveBeenCalledTimes(2);
+    expect(tx.$executeRawUnsafe).toHaveBeenNthCalledWith(1,expect.stringContaining('order_inventory_movements'),expect.any(String),'order-1','product-1',null,'released',2,3);
+    expect(tx.$executeRawUnsafe).toHaveBeenNthCalledWith(2,expect.stringContaining('order_fulfillment_events'),'order-1','cancelled','system',null,null,null);
   });
   it('rejects checkout before creating an order when stock is insufficient',async()=>{
-    const tx={$queryRawUnsafe:vi.fn().mockResolvedValueOnce([{product_name:'Last item',product_id:'product-1',quantity:2,stock_quantity:1,in_stock:true,is_active:true}]),$executeRawUnsafe:vi.fn()};
+    const tx={$queryRawUnsafe:vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{product_name:'Last item',product_id:'product-1',quantity:2,stock_quantity:1,in_stock:true,is_active:true}]),$executeRawUnsafe:vi.fn()};
     db.$transaction.mockImplementation((work)=>work(tx));
     await expect(createOrderFromCart({userId:'user-1',paymentProvider:'stripe',billingEmail:'buyer@example.com',billingName:'Buyer',shippingAddress:{address:'1 Main',city:'Monrovia',country:'Liberia'}})).rejects.toMatchObject({status:409});
     expect(tx.$executeRawUnsafe).not.toHaveBeenCalled();
@@ -110,6 +118,15 @@ describe('quiz grading', () => {
     expect(() => gradeQuiz([single], [], 70)).toThrow('Send one answer per question');
     expect(() => gradeQuiz([multi], [[0,0]], 70)).toThrow('Invalid answer for question 1');
     expect(() => gradeQuiz([single], [3], 70)).toThrow('Invalid answer for question 1');
+    expect(() => gradeQuiz([single], [-1], 70)).toThrow('Invalid answer for question 1');
+  });
+
+  it('weights partial credit and deducts points for incorrect selections', () => {
+    const weighted = { ...multi, max_points: 4, partial_credit: true };
+    expect(gradeQuiz([weighted, single], [[0], 0], 60)).toMatchObject({
+      score: 60, passed: true, results: [{ earned_points: 2, max_points: 4 }, { earned_points: 1 }],
+    });
+    expect(gradeQuiz([weighted], [[0, 1]], 70)).toMatchObject({ score: 0, passed: false });
   });
 
   it('rejects an exhausted attempt limit before inserting another result', async () => {

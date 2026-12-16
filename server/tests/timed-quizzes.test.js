@@ -90,6 +90,19 @@ describe('timed quiz endpoints', () => {
     expect(tx.$queryRawUnsafe).toHaveBeenCalledTimes(4);
   });
 
+  it('samples an accommodation-timed pool once and keeps its answers out of the response', async () => {
+    const tx = transaction({ ...assessment, question_pool_size: 1, time_percent: 150 });
+    tx.$queryRawUnsafe.mockResolvedValueOnce([]).mockResolvedValueOnce(activeSession.questions)
+      .mockImplementationOnce(async (_sql, _id, _assessment, _enrollment, questions, _passing, seconds, end, currentEnd) => [{
+        ...activeSession, questions: JSON.parse(questions), question_seconds: seconds, quiz_deadline: end, question_deadline: currentEnd,
+      }]);
+    const { body } = await post(startPath).send({}).expect(200);
+    expect(body.question_count).toBe(1);
+    expect(body.question).not.toHaveProperty('correct_answer_index');
+    expect(body.quiz_deadline).toBe(new Date(now.getTime() + 450_000).toISOString());
+    expect(body.question_deadline).toBe(new Date(now.getTime() + 45_000).toISOString());
+  });
+
   it('locks a late question as skipped and opens the next question', async () => {
     const tx = transaction();
     tx.$queryRawUnsafe.mockResolvedValueOnce([{ ...activeSession, question_deadline: now }]);

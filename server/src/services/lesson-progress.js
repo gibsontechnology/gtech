@@ -14,7 +14,10 @@ export function recordLessonProgress({ courseId, lessonId, user, progress }) {
     if (!enrollment) throw new HttpError(403, 'Not enrolled');
     const enrollmentId = String(enrollment.id);
     const [lesson] = await tx.$queryRawUnsafe(
-      `SELECT l.lesson_type,l.duration_seconds FROM lessons l JOIN course_sections cs ON cs.id=l.section_id
+      `SELECT COALESCE(version.snapshot->>'lesson_type',l.lesson_type::text) lesson_type,
+       CASE WHEN version.id IS NULL THEN l.duration_seconds ELSE (version.snapshot->>'duration_seconds')::int END duration_seconds
+       FROM lessons l JOIN course_sections cs ON cs.id=l.section_id
+       LEFT JOIN lesson_content_versions version ON version.lesson_id=l.id AND version.status='published'
        WHERE l.id=$1::uuid AND cs.course_id=$2::uuid`, lessonId, courseId,
     );
     if (!lesson) throw new HttpError(404, 'Lesson not found');
