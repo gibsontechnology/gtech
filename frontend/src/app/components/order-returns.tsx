@@ -11,11 +11,12 @@ type ReturnEntry = {
 };
 type Refund = {
   id: string; return_id: string | null; amount: string; currency: string; provider_reference: string | null;
+  provider?: string;
   status: 'queued' | 'pending' | 'review' | 'succeeded' | 'failed';
 };
 type AfterSales = {
   status: string; payment_status: string; payment_provider: string | null; payment_currency: string | null;
-  can_return: boolean; remaining: string; returns: ReturnEntry[]; refunds: Refund[];
+  can_return: boolean; remaining: string; gift_remaining?: string; returns: ReturnEntry[]; refunds: Refund[];
 };
 
 const refundLabels: Record<Refund['status'], string> = {
@@ -91,13 +92,14 @@ export function OrderReturns({ orderId, items, staff = false, canRefund = false 
       {data.refunds.map((refund) => <div key={refund.id} className="border-b pb-2 text-sm">
         <p>{refund.currency} {refund.amount} · {refund.status === 'review' && !staff ? 'Awaiting confirmation' : refundLabels[refund.status]}</p>
         {staff && refund.provider_reference && <p>Reference {refund.provider_reference}</p>}
+        {refund.provider === 'gift_card' && <p>Restored to the original gift card</p>}
         {canRefund && refund.status === 'review' && <ReconcileRefund initialReference={refund.provider_reference}
           disabled={saving || loading} verify={(reference) => save(() => api.patch(`${path}/refunds/${refund.id}`, { reference }))} />}
       </div>)}
       {!staff && data.can_return && !!eligibleItems.length && <ReturnRequest items={eligibleItems} disabled={saving || loading}
         submit={(body) => save(() => api.post(`${path}/returns`, body))} />}
       {canRefund && data.payment_status === 'completed' &&
-        ['delivered', 'completed'].includes(data.status) && Number(data.remaining) > 0 && <RefundRequest data={data}
+        ['delivered', 'completed'].includes(data.status) && (Number(data.remaining) > 0 || Number(data.gift_remaining) > 0) && <RefundRequest data={data}
           disabled={saving || loading} submit={(body) => save(() => api.post(`${path}/refunds`, body))} />}
     </>}
     <Button type="button" size="sm" variant="outline" disabled={saving || loading} onClick={() => setRefresh((n) => n + 1)}>
@@ -167,15 +169,20 @@ function ReceiveReturn({ entry, disabled, receive }: {
 }
 
 type RefundBody = {
-  request_id: string; amount: string; reason: string; return_id?: string; manual_reference?: string; currency?: string;
+  request_id: string; amount: string; reason: string; return_id?: string; manual_reference?: string; currency?: string; gift_card?: boolean;
 };
 
 function RefundRequest({ data, disabled, submit }: { data: AfterSales; disabled: boolean; submit: (body: RefundBody) => Promise<boolean> }) {
   const [draft, setDraft] = useState({ amount: '', reason: '', returnId: '', reference: '', currency: '' });
   const [requestId, setRequestId] = useState<string>();
-  const manual = data.payment_provider === 'momo';
+  const [destination, setDestination] = useState<'payment' | 'gift_card'>('payment');
+  const hasPayment = Number(data.remaining) > 0;
+  const hasGift = Number(data.gift_remaining) > 0;
+  const restoreGift = hasGift && (!hasPayment || destination === 'gift_card');
+  const manual = !restoreGift && data.payment_provider === 'momo';
   const eligible = data.returns.filter((entry) => entry.status === 'received' &&
-    !data.refunds.some((refund) => refund.return_id === entry.id && refund.status !== 'failed'));
+    !data.refunds.some((refund) => refund.return_id === entry.id && refund.status !== 'failed' &&
+      (refund.provider === 'gift_card') === restoreGift));
   function field(key: keyof typeof draft, value: string) {
     setDraft((current) => ({ ...current, [key]: value }));
     setRequestId(undefined);
@@ -187,6 +194,7 @@ function RefundRequest({ data, disabled, submit }: { data: AfterSales; disabled:
     if (await submit({
       request_id: id, amount: draft.amount, reason: draft.reason, return_id: draft.returnId || undefined,
       ...(manual && { manual_reference: draft.reference }),
+      ...(restoreGift && { gift_card: true }),
       currency: data.payment_currency ?? (draft.currency || undefined),
     })) {
       setDraft({ amount: '', reason: '', returnId: '', reference: '', currency: '' });
@@ -195,8 +203,18 @@ function RefundRequest({ data, disabled, submit }: { data: AfterSales; disabled:
   }
   return <form onSubmit={(event) => void send(event)} className="space-y-2">
     <fieldset disabled={disabled} className="grid gap-2 text-sm sm:grid-cols-2">
-      <legend className="mb-2 font-semibold">{manual ? 'Record confirmed Mobile Money refund' : 'Issue refund'}</legend>
-      <label>Amount<Input type="number" min="0.01" max={data.remaining} step="0.01" value={draft.amount}
+      <legend className="mb-2 font-semibold">Issue refund</legend>
+      {hasGift && hasPayment && <label>Refund to
+        <select className="mt-1 block w-full rounded border p-2" value={destination} onChange={(event) => {
+          setDestination(event.target.value === 'gift_card' ? 'gift_card' : 'payment');
+          setDraft((current) => ({ ...current, amount: '', returnId: '' }));
+          setRequestId(undefined);
+        }}>
+          <option value="payment">Original payment method</option>
+          <option value="gift_card">Original gift card</option>
+        </select>
+      </label>}
+      <label>Amount<Input type="number" min="0.01" max={restoreGift ? data.gift_remaining : data.remaining} step="0.01" value={draft.amount}
         required onChange={(event) => field('amount', event.target.value)} /></label>
       <label>Linked return (optional)
         <select className="mt-1 block w-full rounded border p-2" value={draft.returnId} onChange={(event) => field('returnId', event.target.value)}>
@@ -207,7 +225,7 @@ function RefundRequest({ data, disabled, submit }: { data: AfterSales; disabled:
       {!data.payment_currency && <label>Original payment currency
         <select className="mt-1 block w-full rounded border p-2" value={draft.currency} required
           onChange={(event) => field('currency', event.target.value)}>
-          <option value="">Select currency</option><option value="USD">USD</option><option value="EUR">EUR</option>
+          <option value="">Select currency</option><option value="USD">USD</option><option value="EUR">EUR</option><option value="LRD">LRD</option>
         </select>
       </label>}
       {manual && <label>Confirmed refund reference<Input value={draft.reference} minLength={3} maxLength={255}
@@ -215,7 +233,7 @@ function RefundRequest({ data, disabled, submit }: { data: AfterSales; disabled:
       <label className="sm:col-span-2">Refund reason<Textarea value={draft.reason} minLength={3} maxLength={500} required
         onChange={(event) => field('reason', event.target.value)} /></label>
     </fieldset>
-    <Button type="submit" size="sm" disabled={disabled}>{manual ? 'Record refund' : 'Queue refund'}</Button>
+    <Button type="submit" size="sm" disabled={disabled}>{restoreGift ? 'Restore gift card credit' : manual ? 'Record refund' : 'Queue refund'}</Button>
   </form>;
 }
 

@@ -24,7 +24,8 @@ export function learnerCohorts(userId) {
      FROM course_cohort_members cm JOIN enrollments e ON e.id=cm.enrollment_id
      JOIN course_cohorts h ON h.id=cm.cohort_id AND h.course_id=e.course_id
      JOIN courses c ON c.id=h.course_id AND c.is_published
-     WHERE e.user_id=$1::uuid AND e.status IN ('active','completed') ORDER BY c.title,h.title,h.id`, userId,
+     WHERE e.user_id=$1::uuid AND e.status IN ('active','completed')
+       AND gtech_has_learning_access(e.user_id,e.course_id,e.subscription_only) ORDER BY c.title,h.title,h.id`, userId,
   );
 }
 

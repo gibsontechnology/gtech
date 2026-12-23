@@ -24,7 +24,8 @@ const schema = z.object({
   PAYPAL_CLIENT_ID: optional,
   PAYPAL_CLIENT_SECRET: optional,
   PAYPAL_MODE: z.enum(['sandbox', 'live']).default('sandbox'),
-  PAYMENT_CURRENCY: z.enum(['USD', 'EUR']).default('USD'),
+  PAYMENT_CURRENCY: z.enum(['USD', 'EUR', 'LRD']).default('USD'),
+  MOMO_PAYMENT_CURRENCY: z.enum(['USD', 'EUR', 'LRD']).default('USD'),
   MOMO_SUBSCRIPTION_KEY: optional,
   MOMO_API_USER: optional,
   MOMO_API_KEY: optional,
@@ -53,6 +54,14 @@ const schema = z.object({
   HF_EMBEDDING_MODEL: z.string().default('thenlper/gte-large'),
   HF_EMBEDDING_PROVIDER: z.string().default('auto'),
   SITE_URL: z.string().url().default('https://localhost:5173'),
+  CERTIFICATE_P12_BASE64: optional,
+  CERTIFICATE_P12_PASSPHRASE: optional,
+  BADGE_RSA_PRIVATE_KEY_BASE64: optional,
+  LTI_RSA_PRIVATE_KEY_BASE64: optional,
+  STORE_REFERRAL_REWARD_CENTS: z.coerce.number().int().min(0).max(1000000).default(0),
+  STORE_REFERRAL_SIGNING_KEY: optional,
+  STORE_MAX_OPEN_ORDERS: z.coerce.number().int().min(0).max(100).default(0),
+  STORE_REVIEW_THRESHOLD_CENTS: z.coerce.number().int().min(0).max(10000000).default(0),
 });
 
 const parsed = schema.safeParse(process.env);

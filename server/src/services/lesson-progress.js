@@ -9,16 +9,28 @@ export function recordLessonProgress({ courseId, lessonId, user, progress }) {
   return prisma.$transaction(async (tx) => {
     const [enrollment] = await tx.$queryRawUnsafe(
       `SELECT id,status FROM enrollments WHERE course_id=$1::uuid AND user_id=$2::uuid
-       AND status IN ('active','completed') FOR UPDATE`, courseId, userId,
+       AND status IN ('active','completed') AND gtech_has_learning_access(user_id,course_id,subscription_only)
+       FOR UPDATE`, courseId, userId,
     );
     if (!enrollment) throw new HttpError(403, 'Not enrolled');
     const enrollmentId = String(enrollment.id);
     const [lesson] = await tx.$queryRawUnsafe(
       `SELECT COALESCE(version.snapshot->>'lesson_type',l.lesson_type::text) lesson_type,
-       CASE WHEN version.id IS NULL THEN l.duration_seconds ELSE (version.snapshot->>'duration_seconds')::int END duration_seconds
+       CASE WHEN version.id IS NULL THEN l.duration_seconds ELSE (version.snapshot->>'duration_seconds')::int END duration_seconds,
+       (SELECT CASE cu.move_on
+         WHEN 'Completed' THEN outcomes.completed WHEN 'Passed' THEN outcomes.passed
+         WHEN 'CompletedAndPassed' THEN outcomes.completed AND outcomes.passed
+         WHEN 'CompletedOrPassed' THEN outcomes.completed OR outcomes.passed ELSE true END
+        FROM lesson_cmi5_units cu CROSS JOIN LATERAL (
+          SELECT count(*) FILTER(WHERE st.verb='completed')>0 completed,
+                 count(*) FILTER(WHERE st.verb='passed')>0 passed
+          FROM cmi5_statements st JOIN cmi5_launch_sessions session ON session.id=st.session_id
+          WHERE session.lesson_id=l.id AND session.enrollment_id=$3::uuid
+           AND session.unit->>'publisher_id'=cu.publisher_id
+        ) outcomes WHERE cu.lesson_id=l.id) cmi5_satisfied
        FROM lessons l JOIN course_sections cs ON cs.id=l.section_id
        LEFT JOIN lesson_content_versions version ON version.lesson_id=l.id AND version.status='published'
-       WHERE l.id=$1::uuid AND cs.course_id=$2::uuid`, lessonId, courseId,
+       WHERE l.id=$1::uuid AND cs.course_id=$2::uuid`, lessonId, courseId,enrollmentId,
     );
     if (!lesson) throw new HttpError(404, 'Lesson not found');
 
@@ -44,7 +56,7 @@ export function recordLessonProgress({ courseId, lessonId, user, progress }) {
          )
        ) requirements_met`, lessonId, enrollmentId,
     );
-    const complete = contentComplete && requirements_met;
+    const complete = contentComplete && requirements_met && lesson.cmi5_satisfied!==false;
     const [saved] = previous ? await tx.$queryRawUnsafe(
       `UPDATE lesson_progress SET is_completed=is_completed OR $1,
        watch_position_seconds=GREATEST(watch_position_seconds,$2),

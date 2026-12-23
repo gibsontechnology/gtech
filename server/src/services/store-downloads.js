@@ -52,9 +52,10 @@ const entitled = `FROM order_download_files grants JOIN order_items i ON i.id=gr
   JOIN store_download_files f ON f.id=grants.file_id JOIN orders o ON o.id=i.order_id
   WHERE o.id=$1::uuid AND o.user_id=$2::uuid AND o.payment_status='completed'
   AND o.status NOT IN ('refunded','cancelled')
+  AND (NOT o.payment_review_required OR o.payment_reviewed_at IS NOT NULL)
   AND i.quantity > COALESCE((
-    SELECT SUM(r.quantity) FROM order_returns r JOIN order_refunds refund ON refund.return_id=r.id
-    WHERE r.order_item_id=i.id AND r.status='received' AND refund.status='succeeded'
+    SELECT SUM(r.quantity) FROM order_returns r WHERE r.order_item_id=i.id AND r.status='received'
+    AND EXISTS(SELECT 1 FROM order_refunds refund WHERE refund.return_id=r.id AND refund.status='succeeded')
   ),0)`;
 
 export async function listOrderDownloads(userId, orderId) {

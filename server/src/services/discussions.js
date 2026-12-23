@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma.js';
 import { assertCourseManager, managedCourseIds } from './course-access.js';
 
 const lessonIsOpen = `(c.is_published AND e.id IS NOT NULL
+  AND gtech_has_learning_access(e.user_id,e.course_id,e.subscription_only)
   AND NOW() >= e.enrolled_at + COALESCE(l.available_after_days,0) * INTERVAL '1 day')`;
 
 async function assertDiscussionAccess(db, courseId, lessonId, user, isModerator) {

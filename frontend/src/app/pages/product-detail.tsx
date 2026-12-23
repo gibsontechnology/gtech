@@ -14,6 +14,7 @@ import { useAuthStore } from '../store/authStore';
 import { WishlistButton } from '../components/wishlist-button';
 import { RelatedProducts, useRecordProductView } from '../components/store-discovery';
 import { api } from '../utils/api';
+import { formatStoreAmount } from '../utils/store-money';
 import { cn } from '../components/ui/utils';
 
 type RatingSummary = { avg_rating: number; rating_count: number; distribution: Record<number, number> };
@@ -24,6 +25,7 @@ interface Product {
   name: string;
   description: string;
   price: number;
+  currency?: string;
   original_price?: number;
   discounted_price?: number;
   image_url?: string;
@@ -325,11 +327,11 @@ function ProductPage({ id }: { id?: string }) {
               <div className="py-4 border-b border-black/8">
                 <div className="flex items-baseline gap-3 flex-wrap">
                   <span className="text-3xl font-bold text-primary">
-                    ${effectivePrice.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    {formatStoreAmount(effectivePrice, product.currency)}
                   </span>
                   {originalPrice && originalPrice > effectivePrice && (
                     <span className="text-base text-black/40 line-through">
-                      ${originalPrice.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                      {formatStoreAmount(originalPrice, product.currency)}
                     </span>
                   )}
                   {discountPct && (
@@ -340,7 +342,7 @@ function ProductPage({ id }: { id?: string }) {
                 </div>
                 {discountPct && originalPrice && (
                   <p className="text-sm text-green-700 mt-1">
-                    You save ${(originalPrice - effectivePrice).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    You save {formatStoreAmount(originalPrice - effectivePrice, product.currency)}
                   </p>
                 )}
               </div>
@@ -518,7 +520,7 @@ function ProductPage({ id }: { id?: string }) {
                     {[
                       ['Category', product.category?.name ?? '—'],
                       ['Availability', product.in_stock ? 'In Stock' : 'Out of Stock'],
-                      ['Price', `$${effectivePrice.toFixed(2)}`],
+                      ['Price', formatStoreAmount(effectivePrice, product.currency)],
                       ...(discountPct ? [['Savings', `-${discountPct}%`]] : []),
                     ].map(([label, value]) => (
                       <tr key={label} className="border-b border-black/8 last:border-0">

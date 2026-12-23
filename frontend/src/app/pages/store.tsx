@@ -5,6 +5,7 @@ import { ShoppingCart, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { GlassCard } from '../components/glass-card';
 import { api } from '../utils/api';
+import { formatStoreAmount } from '../utils/store-money';
 import { StoreSearchForm, type CategoryFacet } from '../components/store-search-form';
 import { RecentlyViewedProducts } from '../components/store-discovery';
 
@@ -23,7 +24,7 @@ interface Product {
   variant_start_price?: number | null;
 }
 
-type Catalog = { items: Product[]; page: number; page_size: number; total: number; categories: CategoryFacet[] };
+type Catalog = { items: Product[]; page: number; page_size: number; total: number; categories: CategoryFacet[]; currency?: string };
 type Category = { id: string; name: string; slug: string; description?: string | null };
 
 export function Store() {
@@ -202,10 +203,10 @@ export function Store() {
                     <div className="flex items-center justify-between mt-auto">
                       <div className="flex items-center gap-2">
                         <span className="text-2xl">{product.has_variants && product.variant_start_price != null ? 'From ' : ''}
-                          ${Number(product.variant_start_price ?? product.discounted_price ?? product.price).toLocaleString()}
+                          {formatStoreAmount(product.variant_start_price ?? product.discounted_price ?? product.price, result?.catalog.currency)}
                         </span>
                         {!product.has_variants && product.original_price != null && Number(product.original_price) > Number(product.discounted_price ?? product.price) && (
-                          <span className="text-sm text-black/40 line-through">${Number(product.original_price).toLocaleString()}</span>
+                          <span className="text-sm text-black/40 line-through">{formatStoreAmount(product.original_price, result?.catalog.currency)}</span>
                         )}
                       </div>
                       <Button asChild><Link to={`/store/product/${product.id}`}>View Details</Link></Button>

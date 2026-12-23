@@ -45,7 +45,7 @@ Acceptance: domain tests, React tests, and production startup test pass.
 - [x] Add course coupon CRUD, validation, concurrent usage limits, and redemption claims.
 - [x] Support zero-cost coupon checkout without creating an external payment intent.
 - [x] Add scheduled cohort registration with capacity and FIFO waitlists for enrolled learners.
-- [ ] Add course bundles and subscriptions.
+- [x] Add course bundles and subscriptions.
 
 ## Phase 5 — Operational reliability
 
@@ -90,7 +90,8 @@ The remaining product phases include:
 
 - [x] Per-quiz question banks, randomized pools, weighted partial credit, learner timing accommodations and item analysis.
 - [x] Instructor-only similarity checks for written responses to the same assignment.
-- [ ] File-based and external-source assignment similarity checks.
+- [x] Compare PDF and text submission attachments against course staff's reference text and other submissions with extracted text.
+- [ ] OCR for scanned submissions and licensed external similarity-index integration.
 - [x] Ordered learning paths with instructor publishing, learner membership, and completion-based step unlocks.
 - [x] Course competencies mapped to assessments, with learner evidence in the gradebook.
 - [x] Lesson and learning-path recommendations based on course progress and competency evidence.
@@ -103,12 +104,19 @@ The remaining product phases include:
 - [x] Lesson content versions, reviewer decisions and republishing archived content.
 - [x] Multilingual transcripts, transcript downloads and caption tracks for direct videos.
 - [x] Optional offline text and transcript export for learners with access to the released lessons.
-- [ ] Full course localization, offline media packages and end-to-end accessibility review.
+- [x] Translated lesson titles and notes, plus downloadable study packages with staff-selected media.
+- [x] Instructor-authored course titles, descriptions and section headings, with a remembered learner language and preferred lesson translations.
+- [x] Keyboard-accessible course catalog and outline, focus on the selected lesson, navigation through subsections, and accessible purchase, access-code and completion dialogs.
+- [ ] Localization of assessment content and site-wide controls, plus end-to-end accessibility review.
 - [x] Staff certificate revocation and revocation status on public verification.
-- [ ] Signed certificate PDFs, QR verification and portable credentials.
+- [x] QR verification and downloadable certificate PDFs, with CMS signing when configured.
+- [x] Signed portable badge downloads and published revocation status lists when signing is configured.
 - [x] Course-PDF tutoring with numbered citations and instructor controls.
-- [x] QTI 3 XML export for one-point all-or-nothing choice questions.
-- [ ] Full QTI import and packaging, LTI, xAPI/cmi5 and Open Badges interoperability.
+- [x] QTI 3 item export and ZIP import/export for choice items with exact matching, point weights, and equivalent partial-credit mappings.
+- [x] Basic LTI 1.3 launches, xAPI export, and hosted cmi5 activities.
+- [x] Free and one-time course bundles, and paid monthly access through Stripe Checkout.
+- [x] cmi5 course-structure import (cmi5.xml or ZIP) for externally hosted activities, reviewed in the builder before saving.
+- [ ] Broader QTI interaction coverage, LTI services, cmi5 packages with uploaded activity files, and external conformance testing.
 - [x] Ecommerce variants with individual SKUs, stock reservations and releases, and city and country shipping rates.
 - [x] Fulfillment event timeline with shopper tracking, staff updates, and historical placement, shipment, and delivery dates.
 - [x] Partial and full refunds, per-line returns, and inspected inventory restocking.
@@ -122,10 +130,16 @@ The remaining product phases include:
 - [x] Category landing pages, minimum-quantity pricing, and multi-product bundle promotions.
 - [x] Hourly provider connectivity checks and historical customer value by currency.
 - [x] Staff visibility into recent checkout failures and duplicate provider references.
-- [ ] Live USD/LRD checkout validation, automated risk decisions, gift cards and referral rewards.
+- [x] Store gift cards with tracked checkout balances and refunds to the original card.
+- [x] Account-bound referral rewards approved by store staff.
+- [x] Configurable checkout caps, payment review holds and provider currency eligibility.
+- [x] Course purchases confirm payment, coupon redemption and enrollment in one transaction, and grant access only when the Stripe amount, currency, course and learner match.
+- [ ] Live USD/LRD payment settlement and recurring-billing verification.
 
-- Server: 24 test files, 128 tests passing.
-- React: 18 test files, 62 tests passing.
+- Server: 28 test files, 156 tests passing.
+- React: 19 test files, 65 tests passing.
+- Embedded PostgreSQL replayed migration 0081 twice and verified published visibility, staff draft reads, foreign-section validation, translation updates and deletion, and persisted QTI grading settings.
+- Embedded PostgreSQL replayed migrations 0068 through 0080 twice through the application migration parser. Checks covered gift card refunds and replay, protected downloads, reference similarity, bundle enrollment, expiring access, translated lesson content, offline media, LTI signature and replay, cmi5 statements, xAPI export, and badge access.
 - Embedded PostgreSQL checks replayed migrations 0054–0067 and exercised quiz pools,
   accommodations, similarity, certificate revocation, caption access, lesson review,
   cohort waitlists, protected downloads, stock reconciliation, store metrics, reminder deduplication,

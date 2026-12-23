@@ -60,6 +60,7 @@ export async function lockQuizEnrollment(tx, assessmentId, userId) {
        JOIN enrollments e ON e.course_id=c.id
        LEFT JOIN quiz_accommodations qa ON qa.assessment_id=a.id AND qa.enrollment_id=e.id
        WHERE a.id=$1::uuid AND e.user_id=$2::uuid AND e.status='active'
+       AND gtech_has_learning_access(e.user_id,e.course_id,e.subscription_only)
        AND a.assessment_type='quiz' AND c.is_published
        AND NOW() >= e.enrolled_at + COALESCE(l.available_after_days,0) * INTERVAL '1 day'
        FOR UPDATE OF e`, assessmentId, userId,

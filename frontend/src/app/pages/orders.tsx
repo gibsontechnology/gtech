@@ -7,6 +7,7 @@ import { GlassCard } from '../components/glass-card';
 import { OrderTimeline } from '../components/order-timeline';
 import { OrderReturns } from '../components/order-returns';
 import { downloadFile, OrderDownloads } from '../components/store-downloads';
+import { StoreReferrals } from '../components/store-referrals';
 import { useAuthStore } from '../store/authStore';
 import { api } from '../utils/api';
 
@@ -38,6 +39,7 @@ interface Order {
   payment_provider: PaymentProvider | null;
   payment_status: PaymentStatus;
   payment_currency?: string;
+  payment_under_review?: boolean;
   can_cancel?: boolean;
   billing_email: string | null;
   billing_name: string | null;
@@ -172,7 +174,8 @@ function OrderCard({ order, updateOrder }: { order: Order; updateOrder: (order: 
               {['completed', 'refunded'].includes(order.payment_status) ? 'Download receipt' : awaiting ? 'Download invoice' : 'Download order summary'}
             </Button>
             {!awaiting && <Button variant="outline" size="sm" disabled={busy} onClick={restoreItems}>Restore items to cart</Button>}
-            {awaiting && order.status === 'payment_pending' && order.payment_provider && <Link className="text-sm font-medium underline"
+            {order.payment_under_review && <span className="text-sm">Awaiting store review</span>}
+            {awaiting && !order.payment_under_review && order.status === 'payment_pending' && order.payment_provider && <Link className="text-sm font-medium underline"
               to={`/store/checkout?resume=${order.id}`}>Resume payment</Link>}
             {awaiting && order.can_cancel && <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirmCancel(true)}>Cancel unpaid order</Button>}
             {message && <Link className="text-sm underline" to="/store/cart">View cart</Link>}
@@ -289,6 +292,7 @@ export function Orders() {
           {loading && (
             <div className="text-center py-20 text-black/40">Loading orders…</div>
           )}
+          <StoreReferrals />
 
           {error && (
             <GlassCard className="p-6 text-center text-destructive">{error}</GlassCard>

@@ -60,7 +60,7 @@ describe('order inventory lifecycle',()=>{
       .mockResolvedValueOnce([{stock_quantity:1}])
       .mockResolvedValueOnce([{status:'payment_pending'}]);
     db.$transaction.mockImplementation((work)=>work(tx));
-    await expect(createOrderFromCart({userId:'user-1',shippingAddress:{}})).resolves.toMatchObject({status:'payment_pending'});
+    await expect(createOrderFromCart({userId:'user-1',paymentProvider:'stripe',shippingAddress:{}})).resolves.toMatchObject({status:'payment_pending'});
     expect(tx.$executeRawUnsafe).toHaveBeenCalledWith(expect.stringContaining('order_inventory_movements'),expect.any(String),expect.any(String),'product-1',null,'reserved',-2,1);
   });
   it('restores reserved stock and records one release across cancellation retries', async () => {

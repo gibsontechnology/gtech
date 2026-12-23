@@ -5,6 +5,7 @@ import { errorHandler } from '../src/middleware/errors.js';
 
 process.env.SECRET_KEY = 'synthetic-store-search-test-only-secret';
 process.env.DATABASE_URL = 'postgresql://test:test@localhost:5432/test';
+process.env.PAYMENT_CURRENCY = 'LRD';
 
 const db = vi.hoisted(() => ({ $queryRawUnsafe: vi.fn() }));
 vi.mock('../src/lib/prisma.js', () => ({ prisma: db }));
@@ -20,7 +21,7 @@ it('returns public category counts and a page of results with bound filters', as
   await request(app).get('/products/search').query({
     q: '  field   guide  ', category, availability: 'in_stock', min_price: '1.25', max_price: '50',
     sort: 'price_asc', page: 2, page_size: 10,
-  }).expect(200, { ...result, page: 2, page_size: 10 });
+  }).expect(200, { ...result, page: 2, page_size: 10, currency: 'LRD' });
   expect(db.$queryRawUnsafe).toHaveBeenCalledWith(expect.stringContaining('ORDER BY catalog_price ASC'),
     'field guide', 'field guide%', 'in_stock', '1.25', '50', category, 10, 10);
 });

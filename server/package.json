@@ -17,6 +17,9 @@
   "dependencies": {
     "@huggingface/inference": "^4.13.32",
     "@prisma/client": "^6.19.0",
+    "@signpdf/placeholder-pdf-lib": "3.3.0",
+    "@signpdf/signer-p12": "3.3.0",
+    "@signpdf/signpdf": "3.3.0",
     "bcryptjs": "^3.0.2",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
@@ -28,11 +31,17 @@
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.0.2",
     "node-cron": "^4.2.1",
+    "node-forge": "1.4.0",
     "nodemailer": "^10.5.0",
     "openai": "^6.8.1",
+    "pdf-lib": "1.17.1",
     "pdf-parse": "^2.4.5",
+    "qrcode": "1.5.4",
+    "saxes": "6.0.0",
     "sharp": "^0.35.5",
     "stripe": "^19.3.0",
+    "yauzl": "3.4.0",
+    "yazl": "3.3.1",
     "zod": "^4.1.12"
   },
   "devDependencies": {

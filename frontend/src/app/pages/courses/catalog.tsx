@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { motion } from 'motion/react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { Search, Clock, BookOpen } from 'lucide-react';
 import { GlassCard } from '../../components/glass-card';
 import { Input } from '../../components/ui/input';
@@ -9,6 +9,7 @@ import { useCourseStore, type Course } from '../../store/courseStore';
 import { useAuthStore } from '../../store/authStore';
 import { api } from '../../utils/api';
 import { cn } from '../../components/ui/utils';
+import { CourseBundlesCatalog } from '../../components/course/CourseBundles';
 
 const LEVEL_COLORS: Record<string, string> = {
   beginner: 'bg-green-100 text-green-700',
@@ -17,7 +18,6 @@ const LEVEL_COLORS: Record<string, string> = {
 };
 
 export function CourseCatalog() {
-  const navigate = useNavigate();
   const { isEnrolled, getCourseProgress, setCourses, courses } = useCourseStore();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated());
   const [search, setSearch] = useState('');
@@ -51,11 +51,11 @@ export function CourseCatalog() {
           <div className="flex flex-col sm:flex-row gap-4 mb-8">
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-black/40" />
-              <Input placeholder="Search courses or topics..." className="pl-10" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <Input aria-label="Search courses or topics" placeholder="Search courses or topics..." className="pl-10" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
             <div className="flex gap-2">
               {['all', 'beginner', 'intermediate', 'advanced'].map((l) => (
-                <button key={l} onClick={() => setLevelFilter(l)}
+                <button key={l} aria-pressed={levelFilter === l} onClick={() => setLevelFilter(l)}
                   className={cn('px-4 py-2 rounded-lg text-sm capitalize transition-colors',
                     levelFilter === l ? 'bg-primary text-white' : 'bg-black/5 hover:bg-black/10')}>
                   {l}
@@ -72,11 +72,10 @@ export function CourseCatalog() {
               const progress = isAuthenticated ? getCourseProgress(course.id) : 0;
               return (
                 <motion.div key={course.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }}>
-                  <GlassCard className="overflow-hidden hover:shadow-lg transition-shadow cursor-pointer group"
-                    onClick={() => navigate(`/courses/${course.id}`)}>
+                  <GlassCard className="overflow-hidden hover:shadow-lg transition-shadow group">
                     <div className="relative h-44 overflow-hidden bg-black/5">
                       {course.thumbnail_url && (
-                        <img src={course.thumbnail_url} alt={course.title}
+                        <img src={course.thumbnail_url} alt=""
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                       )}
                       <div className="absolute top-3 left-3">
@@ -93,7 +92,9 @@ export function CourseCatalog() {
                     </div>
 
                     <div className="p-5">
-                      <h3 className="text-lg font-semibold mb-1 line-clamp-2">{course.title}</h3>
+                      <h2 className="text-lg font-semibold mb-1 line-clamp-2">
+                        <Link to={`/courses/${course.id}`} className="hover:underline">{course.title}</Link>
+                      </h2>
                       <p className="text-sm text-black/50 mb-3 line-clamp-2">{course.short_description}</p>
 
                       <div className="flex items-center gap-4 text-xs text-black/40 mb-4">
@@ -118,15 +119,15 @@ export function CourseCatalog() {
                           <div className="flex justify-between text-xs text-black/50 mb-1">
                             <span>Progress</span><span>{progress}%</span>
                           </div>
-                          <div className="h-1.5 bg-black/10 rounded-full overflow-hidden">
-                            <div className="h-full bg-primary rounded-full transition-all" style={{ width: `${progress}%` }} />
-                          </div>
+                          <progress className="h-1.5 w-full accent-primary" max={100} value={progress}
+                            aria-label={course.title + ' progress'} />
                         </div>
                       )}
 
-                      <Button className="w-full" variant={enrolled ? 'outline' : 'default'}
-                        onClick={(e) => { e.stopPropagation(); navigate(`/courses/${course.id}`); }}>
-                        {enrolled ? 'Continue Learning' : 'View Course'}
+                      <Button asChild className="w-full" variant={enrolled ? 'outline' : 'default'}>
+                        <Link to={`/courses/${course.id}${enrolled ? '/learn' : ''}`}>
+                          {enrolled ? 'Continue Learning' : 'View Course'}
+                        </Link>
                       </Button>
                     </div>
                   </GlassCard>
@@ -139,6 +140,7 @@ export function CourseCatalog() {
             <p className="text-center text-black/40 py-20">No courses found.</p>
           )}
         </motion.div>
+        <CourseBundlesCatalog />
       </div>
     </div>
   );

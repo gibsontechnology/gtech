@@ -8,6 +8,9 @@ import { recordOrderEvent } from './order-fulfillment.js';
 import { config } from '../config.js';
 import { promotionPricing } from './store-promotions.js';
 import { snapshotOrderDownloads } from './store-downloads.js';
+import { giftCardCredit, reserveGiftCard } from './store-gift-cards.js';
+import { assertStorePaymentCurrency } from './store-currency.js';
+import { assertCheckoutVelocity, flagOrderForReview } from './store-payment-controls.js';
 
 async function restoreInventory(tx,orderId){
   const items=await tx.$queryRawUnsafe(
@@ -79,9 +82,11 @@ async function reserveInventory(tx, orderId, item) {
 
 export function createOrderFromCart({
   userId, paymentProvider, billingEmail, billingName, phoneNumber, shippingAddress, shippingSelection, couponCode, expectedPricing,
+  giftCardCode, expectedGiftCredit,
 }) {
   return prisma.$transaction(async (tx) => {
     await lockCart(tx, userId);
+    await assertCheckoutVelocity(tx,userId);
     await tx.$queryRawUnsafe(
       `SELECT p.id FROM products p WHERE p.id IN (SELECT product_id FROM cart_items WHERE user_id=$1::uuid)
        ORDER BY p.id FOR UPDATE`, userId,
@@ -101,7 +106,13 @@ export function createOrderFromCart({
     }
     const { shippingAmount, shippingMethod } = await resolveShipping(tx, shippingAddress, shippingSelection);
     const orderId = randomUUID();
-    const total = subtotal - discount + tax + shippingAmount;
+    const due = subtotal - discount + tax + shippingAmount;
+    const credit = await giftCardCredit(tx,giftCardCode,due,true,userId);
+    if (credit && cents(expectedGiftCredit) !== credit.applied) {
+      throw new HttpError(409,'Gift card balance or order total changed. Review the payment amount and retry.');
+    }
+    const total = due - (credit?.applied ?? 0);
+    if(total>0) assertStorePaymentCurrency(paymentProvider,config.PAYMENT_CURRENCY);
     await tx.$executeRawUnsafe(
       `INSERT INTO orders(id,user_id,status,subtotal,tax,total,payment_provider,payment_status,billing_email,billing_name,
        phone_number,shipping_address,shipping_amount,shipping_method,created_at,updated_at,payment_currency,
@@ -113,6 +124,8 @@ export function createOrderFromCart({
       shippingMethod ? JSON.stringify(shippingMethod) : null,
       config.PAYMENT_CURRENCY, promotion?.id ?? null, promotion ? JSON.stringify(promotion) : null, money(discount),
     );
+    await reserveGiftCard(tx,orderId,credit);
+    await flagOrderForReview(tx,orderId,total,credit?.applied ?? 0);
     await recordOrderEvent(tx, orderId, 'placed', { source: 'customer', actorId: userId });
     let priced = 0;
     let allocated = 0;

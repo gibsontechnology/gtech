@@ -11,6 +11,7 @@ import { GlassCard } from '../components/glass-card';
 import { useCartStore } from '../store/cartStore';
 import { useAuthStore } from '../store/authStore';
 import { api } from '../utils/api';
+import { formatStoreAmount } from '../utils/store-money';
 import { cn } from '../components/ui/utils';
 
 const stripePromise = loadStripe(import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY ?? '');
@@ -28,10 +29,12 @@ interface OrderResponse {
   payment_status: string;
   payment_provider?: Provider;
   payment_currency?: string;
+  payment_under_review?: boolean;
   phone_number?: string | null;
   shipping_amount: string;
   shipping_method: ShippingRate | null;
   discount_amount: string;
+  gift_card_amount?: string;
   promotion: Promotion | null;
 }
 
@@ -80,6 +83,8 @@ function CheckoutInner() {
 
   const [step, setStep] = useState<Step>('billing');
   const [provider, setProvider] = useState<Provider>('stripe');
+  const [currency, setCurrency] = useState('USD');
+  const [methods, setMethods] = useState<Record<Provider,boolean>>({stripe:true,paypal:true,momo:true});
   const [billing, setBilling] = useState({
     email: user?.email ?? '',
     firstName: '',
@@ -97,6 +102,10 @@ function CheckoutInner() {
   const [cartReady, setCartReady] = useState(false);
   const [couponDraft, setCouponDraft] = useState('');
   const [couponCode, setCouponCode] = useState('');
+  const [giftDraft, setGiftDraft] = useState('');
+  const [gift, setGift] = useState<{ code:string; balance:string; currency:string }>();
+  const [giftError, setGiftError] = useState('');
+  const [giftBusy, setGiftBusy] = useState(false);
   const [pricing, setPricing] = useState<Pricing>();
   const [pricingLoading, setPricingLoading] = useState(true);
   const [pricingError, setPricingError] = useState('');
@@ -115,6 +124,19 @@ function CheckoutInner() {
   const paypalToken = searchParams.get('token');
   const resumeOrderId = searchParams.get('resume');
   const isPaypalReturn = searchParams.get('paypal') === 'success' && Boolean(paypalToken);
+  const formatAmount = (value: string | number) => formatStoreAmount(value, order?.payment_currency ?? cart?.currency ?? currency);
+
+  useEffect(() => {
+    if (!isAuthenticated || isPaypalReturn || resumeOrderId) return;
+    let active=true;
+    api.get<{currency:string;methods:Record<Provider,boolean>}>('/ecommerce/payment-methods').then(result=>{
+      if (!active || !result?.methods) return;
+      setCurrency(result.currency);
+      setMethods(result.methods);
+      setProvider(current=>result.methods[current] ? current : (Object.keys(result.methods) as Provider[]).find(value=>result.methods[value]) ?? current);
+    }).catch(()=>{});
+    return ()=>{active=false;};
+  },[isAuthenticated,isPaypalReturn,resumeOrderId]);
 
   useEffect(() => {
     if (!isAuthenticated || isPaypalReturn || resumeOrderId) {
@@ -229,8 +251,23 @@ function CheckoutInner() {
     setPricingRefresh((current) => current + 1);
   };
 
-  const quoteTotal = pricing && rates && (!rates.configured || rate)
+  const grossQuote = pricing && rates && (!rates.configured || rate)
     ? Math.round(Number(pricing.total) * 100) + Math.round(Number(rate?.amount ?? 0) * 100) : null;
+  const giftCredit = Math.min(grossQuote ?? 0,Math.round(Number(gift?.balance ?? 0)*100));
+  const quoteTotal = grossQuote === null ? null : grossQuote - giftCredit;
+
+  async function checkGiftCard() {
+    const code = giftDraft.trim().toUpperCase();
+    setGiftBusy(true);
+    setGiftError('');
+    setGift(undefined);
+    try {
+      const balance = await api.post<{balance:string;currency:string}>('/ecommerce/gift-cards/balance',{code});
+      setGift({code,...balance});
+    } catch (failure) {
+      setGiftError(failure instanceof Error ? failure.message : 'Unable to verify the gift card.');
+    } finally { setGiftBusy(false); }
+  }
 
   // Step 1 → 2: create the order
   const handleBillingNext = async (e: React.FormEvent) => {
@@ -252,12 +289,15 @@ function CheckoutInner() {
         },
         shipping_selection: rate && { rate_id: rate.id, amount: rate.amount },
         coupon_code: couponCode || undefined,
+        gift_card_code: gift?.code,
+        expected_gift_credit: gift ? (giftCredit / 100).toFixed(2) : undefined,
         expected_pricing: {
           subtotal: pricing.subtotal, discount: pricing.discount, tax: pricing.tax,
           promotion_id: pricing.promotion?.id ?? null,
         },
       });
       setOrder(created);
+      if(created.payment_under_review) { navigate('/store/orders'); return; }
       setStep(Number(created.total) === 0 && created.payment_status === 'completed' ? 'confirm' : 'payment');
     } catch (err: any) {
       setError(err.message || 'Failed to create order.');
@@ -486,6 +526,16 @@ function CheckoutInner() {
                         disabled={loading || pricingLoading} onClick={() => refreshPricing(couponCode)}>Refresh pricing</Button>}
                     </GlassCard>
 
+                    <GlassCard className="space-y-2 p-6">
+                      <label className="block">Gift card code
+                        <Input autoComplete="off" maxLength={32} value={giftDraft} disabled={giftBusy}
+                          onChange={event => { setGiftDraft(event.target.value); setGift(undefined); setGiftError(''); }} />
+                      </label>
+                      <Button type="button" variant="outline" disabled={giftBusy || !/^[a-f0-9]{32}$/i.test(giftDraft.trim())}
+                        onClick={() => void checkGiftCard()}>{giftBusy ? 'Checking…' : 'Apply gift card'}</Button>
+                      {gift && <p role="status" className="text-sm">{gift.currency} {gift.balance} available</p>}
+                      {giftError && <p role="alert" className="text-sm text-destructive">{giftError}</p>}
+                    </GlassCard>
                     {quoteTotal !== 0 && <GlassCard className="p-6">
                       <h2 className="text-xl mb-5">Payment Method</h2>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -493,7 +543,7 @@ function CheckoutInner() {
                           { id: 'stripe', label: 'Credit / Debit Card', icon: CreditCard, desc: 'Visa, Mastercard, Amex' },
                           { id: 'paypal', label: 'PayPal', icon: CreditCard, desc: 'Pay with PayPal account' },
                           { id: 'momo', label: 'Mobile Money', icon: Smartphone, desc: 'MTN MoMo' },
-                        ] as const).map((m) => {
+                        ] as const).filter(method=>methods[method.id]).map((m) => {
                           const Icon = m.icon;
                           return (
                             <button
@@ -653,31 +703,34 @@ function CheckoutInner() {
                       <span className="text-black/70 truncate flex-1 mr-2">
                         {item.product_name}{item.variant_title && ` · ${item.variant_title}`} ×{item.quantity}
                       </span>
-                      <span>${Number(item.total_price).toFixed(2)}</span>
+                      <span>{formatAmount(item.total_price)}</span>
                     </div>
                   ))}
                 </div>
                 <div className="border-t border-black/10 pt-3 space-y-2">
                   <div className="flex justify-between text-sm text-black/60">
-                    <span>Subtotal</span><span>${Number(order?.subtotal ?? pricing?.subtotal ?? cart?.subtotal ?? 0).toFixed(2)}</span>
+                    <span>Subtotal</span><span>{formatAmount(order?.subtotal ?? pricing?.subtotal ?? cart?.subtotal ?? 0)}</span>
                   </div>
                   {Number(order?.discount_amount ?? pricing?.discount ?? 0) > 0 && <div className="flex justify-between gap-2 text-sm text-black/60">
                     <span>{order?.promotion?.name ?? pricing?.promotion?.name ?? 'Discount'}</span>
-                    <span>−${Number(order?.discount_amount ?? pricing?.discount).toFixed(2)}</span>
+                    <span>−{formatAmount(order?.discount_amount ?? pricing?.discount ?? 0)}</span>
                   </div>}
                   <div className="flex justify-between text-sm text-black/60">
-                    <span>Tax</span><span>${Number(order?.tax ?? pricing?.tax ?? cart?.tax ?? 0).toFixed(2)}</span>
+                    <span>Tax</span><span>{formatAmount(order?.tax ?? pricing?.tax ?? cart?.tax ?? 0)}</span>
                   </div>
                   <div className="flex justify-between text-sm text-black/60">
                     <span>{order?.shipping_method?.service ?? rate?.service ?? 'Delivery'}</span>
                     <span>{order || rate || rates?.configured === false
-                      ? `$${Number(order?.shipping_amount ?? rate?.amount ?? 0).toFixed(2)}` : 'Pending destination'}</span>
+                      ? formatAmount(order?.shipping_amount ?? rate?.amount ?? 0) : 'Pending destination'}</span>
                   </div>
                   <div className="flex justify-between text-lg font-medium pt-1 border-t border-black/10">
                     <span>Total</span>
                     <span className="text-primary">{order || quoteTotal !== null
-                      ? `$${Number(order?.total ?? (quoteTotal ?? 0) / 100).toFixed(2)}` : 'Pending quote'}</span>
+                      ? formatAmount(order?.total ?? (quoteTotal ?? 0) / 100) : 'Pending quote'}</span>
                   </div>
+                  {Number(order?.gift_card_amount ?? giftCredit/100)>0 && <p className="text-sm">
+                    Gift card applied · {formatAmount(order?.gift_card_amount ?? giftCredit/100)}
+                  </p>}
                 </div>
                 <div className="mt-5 pt-4 border-t border-black/10">
                   <div className="flex items-center gap-2 text-xs text-black/40">

@@ -23,10 +23,12 @@ export async function afterSales(orderId, userId = null) {
        ) ORDER BY r.requested_at DESC,r.id) FROM order_returns r WHERE r.order_id=o.id),'[]'::jsonb) returns,
        COALESCE((SELECT jsonb_agg(jsonb_build_object(
          'id', f.id, 'return_id', f.return_id, 'amount', f.amount::text, 'currency', f.currency,
-         'status', f.status, 'created_at', f.created_at,
+         'status', f.status, 'created_at', f.created_at, 'provider',f.provider,
          'provider_reference', CASE WHEN $2::uuid IS NULL THEN f.provider_reference END
        ) ORDER BY f.created_at DESC,f.id) FROM order_refunds f WHERE f.order_id=o.id),'[]'::jsonb) refunds,
-       (o.total-COALESCE((SELECT SUM(amount) FROM order_refunds f WHERE f.order_id=o.id AND f.status<>'failed'),0))::text remaining
+       (o.total-COALESCE((SELECT SUM(amount) FROM order_refunds f WHERE f.order_id=o.id AND f.status<>'failed' AND f.provider<>'gift_card'),0))::text remaining,
+       (o.gift_card_amount-COALESCE((SELECT SUM(amount) FROM order_refunds f
+          WHERE f.order_id=o.id AND f.provider='gift_card' AND f.status='succeeded'),0))::text gift_remaining
      FROM orders o WHERE o.id=$1::uuid AND ($2::uuid IS NULL OR o.user_id=$2::uuid)`, orderId, userId,
   );
   if (!order) throw new HttpError(404, 'Order not found.');

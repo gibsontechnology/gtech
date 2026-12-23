@@ -38,6 +38,7 @@ export async function getLearningRecommendations(userId) {
         JOIN course_sections cs ON cs.course_id=c.id JOIN lessons l ON l.section_id=cs.id
         LEFT JOIN lesson_progress lp ON lp.enrollment_id=e.id AND lp.lesson_id=l.id
         WHERE e.user_id=$1::uuid AND e.status='active' AND c.is_published
+          AND gtech_has_learning_access(e.user_id,e.course_id,e.subscription_only)
           AND NOW() >= e.enrolled_at + COALESCE(l.available_after_days,0) * INTERVAL '1 day'
       ), evidence AS (
         SELECT el.*,a.id assessment_id, a.is_mandatory,

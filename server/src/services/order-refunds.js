@@ -8,43 +8,54 @@ import { cents, money } from './store-shipping.js';
 async function updateRefundedOrder(tx, orderId) {
   await tx.$executeRawUnsafe(
     `UPDATE orders SET status='refunded',payment_status='refunded',updated_at=NOW()
-     WHERE id=$1::uuid AND payment_status='completed' AND total=(
-       SELECT SUM(amount) FROM order_refunds WHERE order_id=$1::uuid AND status='succeeded'
-     )`, orderId,
+     WHERE id=$1::uuid AND payment_status='completed' AND total+gift_card_amount>0
+       AND total+gift_card_amount=(
+         SELECT SUM(amount) FROM order_refunds WHERE order_id=$1::uuid AND status='succeeded'
+       )`, orderId,
   );
 }
 
 export function requestRefund(orderId, actorId, {
-  request_id, amount, reason, return_id = null, manual_reference = null, currency,
+  request_id, amount, reason, return_id = null, manual_reference = null, currency, gift_card = false,
 }) {
   return prisma.$transaction(async (tx) => {
     const order = await lockOrder(tx, orderId);
     const [existing] = await tx.$queryRawUnsafe('SELECT * FROM order_refunds WHERE id=$1::uuid AND order_id=$2::uuid', request_id, orderId);
     if (existing) {
-      if (cents(existing.amount) === cents(amount) && existing.reason === reason && existing.return_id === return_id &&
+      if ((existing.provider === 'gift_card') === gift_card &&
+        cents(existing.amount) === cents(amount) && existing.reason === reason && existing.return_id === return_id &&
         (!manual_reference || existing.provider_reference === manual_reference) && (!currency || existing.currency === currency)) return;
       throw new HttpError(409, 'This refund request ID was already used.');
     }
     if (order.payment_status !== 'completed' || !['delivered', 'completed'].includes(order.status)) {
       throw new HttpError(409, 'Refunds require a paid order that has been delivered or fulfilled.');
     }
-    const provider = order.payment_provider;
+    const provider = gift_card ? 'gift_card' : order.payment_provider;
     const isManual = provider === 'momo';
     if (isManual && (!manual_reference || !(order.payment_currency || currency))) {
       throw new HttpError(422, 'Enter the confirmed Mobile Money refund reference and original currency.');
     }
-    if (!isManual && (manual_reference || !refundProviders[provider])) {
+    if (!isManual && (manual_reference || (!gift_card && !refundProviders[provider]))) {
       throw new HttpError(422, 'This refund must use the original card or PayPal payment.');
     }
     const paymentCurrency = order.payment_currency ?? currency;
     if ((currency && order.payment_currency && currency !== order.payment_currency) ||
-        !paymentCurrency || !(provider === 'stripe' ? order.payment_intent_id : order.payment_reference)) {
+        !paymentCurrency || (!gift_card && !(provider === 'stripe' ? order.payment_intent_id : order.payment_reference))) {
       throw new HttpError(409, 'The currency or original payment reference could not be verified.');
+    }
+    if (gift_card) {
+      const [use] = await tx.$queryRawUnsafe(
+        `SELECT g.id FROM order_gift_card_uses u JOIN store_gift_cards g ON g.id=u.gift_card_id
+         WHERE u.order_id=$1::uuid FOR UPDATE OF g`, orderId,
+      );
+      if (!use) throw new HttpError(409, 'The order has no gift card payment to restore.');
     }
     if (return_id) {
       const [entry] = await tx.$queryRawUnsafe(
         `SELECT r.status,LEAST(
-           CEIL((i.total_price-i.discount_amount)*r.quantity*100/i.quantity)/100,
+           CEIL((i.total_price-i.discount_amount)*r.quantity*100/i.quantity)/100-COALESCE((
+             SELECT SUM(f.amount) FROM order_refunds f WHERE f.return_id=r.id AND f.status<>'failed'
+           ),0),
            i.total_price-i.discount_amount-COALESCE((
              SELECT SUM(f.amount) FROM order_refunds f JOIN order_returns previous ON previous.id=f.return_id
              WHERE previous.order_item_id=i.id AND f.status<>'failed'
@@ -57,19 +68,21 @@ export function requestRefund(orderId, actorId, {
       }
     }
     const [{ reserved }] = await tx.$queryRawUnsafe(
-      "SELECT COALESCE(SUM(amount),0) reserved FROM order_refunds WHERE order_id=$1::uuid AND status<>'failed'", orderId,
+      `SELECT COALESCE(SUM(amount),0) reserved FROM order_refunds WHERE order_id=$1::uuid
+       AND status<>'failed' AND (provider='gift_card')=$2`, orderId,gift_card,
     );
-    if (cents(amount) <= 0 || cents(amount) > cents(order.total) - cents(reserved)) {
+    const paidAmount = gift_card ? order.gift_card_amount : order.total;
+    if (cents(amount) <= 0 || cents(amount) > cents(paidAmount) - cents(reserved)) {
       throw new HttpError(409, 'The refund exceeds the remaining order balance.');
     }
     const inserted = await tx.$executeRawUnsafe(
       `INSERT INTO order_refunds(id,order_id,return_id,amount,currency,reason,provider,status,provider_reference,requested_by)
        VALUES($1::uuid,$2::uuid,$3::uuid,$4::numeric,$5,$6,$7,$8,$9,$10::uuid) ON CONFLICT DO NOTHING`,
       request_id, orderId, return_id, money(cents(amount)), paymentCurrency, reason, provider,
-      isManual ? 'succeeded' : 'queued', manual_reference, actorId,
+      isManual || gift_card ? 'succeeded' : 'queued', manual_reference, actorId,
     );
     if (!inserted) throw new HttpError(409, 'A refund already exists for this request, reference, or return.');
-    if (isManual) await updateRefundedOrder(tx, orderId);
+    if (isManual || gift_card) await updateRefundedOrder(tx, orderId);
     else await enqueueDurable('process_order_refund', { refund_id: request_id }, { db: tx });
   });
 }

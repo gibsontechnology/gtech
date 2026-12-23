@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import multer from 'multer';
 import { z } from 'zod';
 import { requirePermissions } from '../../auth/middleware.js';
 import { asyncHandler, HttpError } from '../../lib/http-error.js';
@@ -8,6 +9,10 @@ import { requireManagedCourse } from '../../services/course-access.js';
 import { limit10 } from '../../middleware/security.js';
 import { configureQuizPool, quizItemAnalysis, setQuizAccommodation } from '../../services/quiz-management.js';
 import { exportQuizQuestion } from '../../services/quiz-qti.js';
+import { createChoicePackage, importChoicePackage } from '../../services/qti-package.js';
+import { quizQuestions } from '../../services/quiz-grading.js';
+import { exportCourseStatements } from '../../services/course-xapi.js';
+import { deleteOfflineFile,listOfflineFiles,maximumLessonFile,storeOfflineFile } from '../../services/course-offline-media.js';
 import { readLessonAccessibility, saveLessonAccessibility } from '../../services/lesson-accessibility.js';
 import { listLessonVersions, readLessonVersion, reviewLessonVersion, submitLessonVersion } from '../../services/lesson-publication.js';
 
@@ -72,11 +77,50 @@ courseBuilderRouter.patch('/questions/:question_id', ...admin, requireManagedCou
 const poolConfig = z.object({ question_pool_size: z.number().int().min(1).max(200).nullable() });
 const accommodation = z.object({ enrollment_id: uuid, time_percent: z.number().int().min(100).max(400) });
 const manageQuiz = [...admin, limit10, requireManagedCourse('assessment', 'assessment_id')];
+courseBuilderRouter.get('/admin/:course_id/xapi',...admin,limit10,requireManagedCourse('course','course_id'),asyncHandler(async(q,s)=>{
+  const range=z.object({from:z.iso.datetime({offset:true}),to:z.iso.datetime({offset:true})})
+    .refine(({from,to})=>Date.parse(from)<Date.parse(to)&&Date.parse(to)-Date.parse(from)<=366*86400000,'Select a range up to 366 days.')
+    .parse(q.query);
+  const courseId=uuid.parse(q.params.course_id);
+  const {statements,truncated}=await exportCourseStatements(courseId,range.from,range.to);
+  if(truncated) throw new HttpError(413,'More than 5,000 learning events match. Use a narrower date range.');
+  s.set('Cache-Control','private, no-store').attachment(`course-${courseId}-xapi.json`).json(statements);
+}));
+const qtiUpload=multer({storage:multer.memoryStorage(),limits:{fileSize:5*1024*1024,files:1,fields:0}}).single('package');
+courseBuilderRouter.get('/assessments/:assessment_id/qti',...manageQuiz,asyncHandler(async(q,s)=>{
+  const id=uuid.parse(q.params.assessment_id);
+  const [assessment]=await prisma.$queryRawUnsafe("SELECT id FROM assessments WHERE id=$1::uuid AND assessment_type='quiz'",id);
+  if(!assessment) throw new HttpError(404,'Quiz not found.');
+  const content=await createChoicePackage(await quizQuestions(prisma,id));
+  s.set('Cache-Control','private, no-store').attachment(`quiz-${id}.zip`).type('zip').send(content);
+}));
+courseBuilderRouter.post('/assessments/:assessment_id/qti',...manageQuiz,(q,s,next)=>{
+  qtiUpload(q,s,error=>next(error instanceof multer.MulterError ?
+    new HttpError(error.code==='LIMIT_FILE_SIZE'?413:422,'Upload a single QTI ZIP package up to 5 MB.') : error));
+},asyncHandler(async(q,s)=>{
+  if(!q.file?.buffer.length) throw new HttpError(422,'Choose a QTI ZIP package.');
+  s.status(201).json({imported:await importChoicePackage(uuid.parse(q.params.assessment_id),q.file.buffer)});
+}));
 courseBuilderRouter.get('/questions/:question_id/qti', ...admin, limit10, requireManagedCourse('question','question_id'), asyncHandler(async (q,s) => {
   const id = uuid.parse(q.params.question_id);
   s.set('Cache-Control','private, no-store').attachment(`question-${id}.xml`).type('application/xml').send(await exportQuizQuestion(id));
 }));
 const manageLesson = [...admin, limit10, requireManagedCourse('lesson', 'lesson_id')];
+const offlineUpload=multer({storage:multer.memoryStorage(),limits:{fileSize:maximumLessonFile,files:1,fields:0}}).single('file');
+const offlineFiles='/lessons/:lesson_id/offline-files';
+courseBuilderRouter.get(offlineFiles,...manageLesson,asyncHandler(async(q,s)=>{
+  s.set('Cache-Control','private, no-store').json(await listOfflineFiles(uuid.parse(q.params.lesson_id)));
+}));
+courseBuilderRouter.post(offlineFiles,...manageLesson,(q,s,next)=>{
+  offlineUpload(q,s,error=>next(error instanceof multer.MulterError ?
+    new HttpError(error.code==='LIMIT_FILE_SIZE'?413:422,'Upload one file up to 12 MB.') : error));
+},asyncHandler(async(q,s)=>{
+  s.status(201).json(await storeOfflineFile(uuid.parse(q.params.lesson_id),q.file));
+}));
+courseBuilderRouter.delete(offlineFiles+'/:fileId',...manageLesson,asyncHandler(async(q,s)=>{
+  if(!await deleteOfflineFile(uuid.parse(q.params.lesson_id),uuid.parse(q.params.fileId))) throw new HttpError(404,'Offline file not found.');
+  s.status(204).end();
+}));
 const versionParams = z.object({ lesson_id: uuid, version_id: uuid });
 courseBuilderRouter.get('/lessons/:lesson_id/versions', ...manageLesson, asyncHandler(async (q,s) => {
   s.set('Cache-Control','private, no-store').json(await listLessonVersions(uuid.parse(q.params.lesson_id)));
@@ -97,6 +141,7 @@ courseBuilderRouter.patch('/lessons/:lesson_id/versions/:version_id', ...require
 const languageCode = z.string().regex(/^[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,3}$/i).transform(value => value.toLowerCase());
 const accessibilityFields = z.object({
   language_name: z.string().trim().min(1).max(80), transcript: z.string().trim().max(100_000),
+  translated_title:z.string().trim().max(200).default(''),translated_notes:z.string().trim().max(100000).default(''),
   captions: z.string().trim().max(100_000).refine(value => /^WEBVTT(?:\r?\n|$)/.test(value) && value.includes('-->'), 'Use WebVTT captions.').nullable(),
 });
 courseBuilderRouter.get('/lessons/:lesson_id/accessibility', ...manageLesson, asyncHandler(async (q,s) => {

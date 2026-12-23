@@ -15,6 +15,8 @@ import { supportRouter } from './routes/support.js';
 import { adminRouter } from './routes/admin.js';
 import { aiRouter } from './routes/ai.js';
 import { coursesRouter } from './routes/courses/index.js';
+import { ltiRouter } from './routes/course-lti.js';
+import { cmi5Router } from './routes/course-cmi5.js';
 import { corsMiddleware, globalLimiter, permissionsPolicy, securityHeaders } from './middleware/security.js';
 import { errorHandler, notFound } from './middleware/errors.js';
 import { mediaRoot, projectRoot } from './services/storage.js';
@@ -41,6 +43,8 @@ export function createApp() {
   app.use('/api/v1/support', supportRouter);
   app.use('/api/v1/admin', adminRouter);
   app.use('/api/v1', aiRouter);
+  app.use('/api/v1', ltiRouter);
+  app.use('/api/v1', cmi5Router);
   app.use('/api/v1/courses', coursesRouter);
   app.use('/media/ai-docs', notFound);
   app.use('/media', express.static(mediaRoot, { fallthrough: false }));

@@ -4,6 +4,8 @@ import { motion } from 'motion/react';
 import { Award, CheckCircle, Download, Share2, ArrowLeft } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { api } from '../../utils/api';
+import { downloadFile } from '../../components/store-downloads';
+import { useAuthStore } from '../../store/authStore';
 
 interface CertData {
   certificate_number: string;
@@ -14,13 +16,17 @@ interface CertData {
   estimated_hours?: number;
   level?: string;
   recipient_name?: string;
+  badge_download?: boolean;
 }
 
 export function CertificatePage() {
   const { certNumber } = useParams<{ certNumber: string }>();
   const navigate = useNavigate();
+  const signedIn=useAuthStore(state=>state.isAuthenticated());
   const [cert, setCert] = useState<CertData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [downloadError, setDownloadError] = useState('');
+  const [downloading, setDownloading] = useState(false);
 
   useEffect(() => {
     if (!certNumber) return;
@@ -123,7 +129,31 @@ export function CertificatePage() {
           </div>
         </motion.div>
 
-        <div className="flex gap-3 justify-center print:hidden">
+        <div className="my-4 flex flex-col items-center gap-2">
+          <img src={`/api/v1/courses/certificates/${encodeURIComponent(cert.certificate_number)}/qr`}
+            alt="QR code for online certificate verification" width={112} height={112} />
+        </div>
+        <div className="flex flex-wrap gap-3 justify-center print:hidden">
+          {cert.badge_download && signedIn && <Button variant="outline" disabled={downloading} onClick={async()=>{
+            setDownloading(true);setDownloadError('');
+            try {
+              const number=cert.certificate_number;
+              downloadFile(await api.getBlob(`/courses/certificates/${encodeURIComponent(number)}/badge`),`${number}.jwt`);
+            } catch(failure) {
+              setDownloadError(failure instanceof Error?failure.message:'Unable to download the portable badge.');
+            } finally{setDownloading(false);}
+          }}>Download Open Badge</Button>}
+          <Button variant="outline" disabled={downloading} onClick={async () => {
+            setDownloading(true);
+            setDownloadError('');
+            try {
+              const filename = cert.certificate_number;
+              const pdf = await api.getBlob(`/courses/certificates/${encodeURIComponent(filename)}/pdf`);
+              downloadFile(pdf,`${filename}.pdf`);
+            } catch (failure) {
+              setDownloadError(failure instanceof Error ? failure.message : 'Unable to download the certificate.');
+            } finally { setDownloading(false); }
+          }}><Download className="w-4 h-4 mr-2" /> Download certificate PDF</Button>
           <Button variant="outline" onClick={() => window.print()}>
             <Download className="w-4 h-4 mr-2" /> Print / Save PDF
           </Button>
@@ -132,6 +162,7 @@ export function CertificatePage() {
           </Button>
           <Button onClick={() => navigate('/courses')}>Browse More Courses</Button>
         </div>
+        {downloadError && <p role="alert" className="mt-3 text-center text-destructive">{downloadError}</p>}
 
         <p className="text-center text-xs text-black/30 mt-6 print:hidden">
           Verify this certificate at: {window.location.origin}/courses/certificate/{cert.certificate_number}

@@ -39,7 +39,8 @@ export async function renderOrderDocument(userId, id) {
     <th scope="col">Discount</th><th scope="col">Line total</th></tr></thead><tbody>${rows}</tbody></table>
     <dl><dt>Subtotal</dt><dd>${amount(order.subtotal)}</dd><dt>Discount</dt><dd>${amount(order.discount_amount)}</dd>
     <dt>Shipping</dt><dd>${amount(order.shipping_amount)}</dd><dt>Tax</dt><dd>${amount(order.tax)}</dd>
-    <dt>Original order total</dt><dd>${amount(order.total)}</dd></dl>
+    ${Number(order.gift_card_amount)>0 ? `<dt>Gift card applied</dt><dd>${amount(order.gift_card_amount)}</dd>` : ''}
+    <dt>Order total after credits</dt><dd>${amount(order.total)}</dd></dl>
     </body></html>`;
   return { html, filename: `gtech-order-${id}.html` };
 }

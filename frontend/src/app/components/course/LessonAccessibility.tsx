@@ -5,8 +5,9 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
 
-type Language = { language: string; language_name: string; transcript: string; captions: string | null };
-const blank: Language = { language: 'en', language_name: 'English', transcript: '', captions: null };
+type Language = { language: string; language_name: string; transcript: string; captions: string | null;
+  translated_title?:string;translated_notes?:string };
+const blank: Language = { language: 'en', language_name: 'English', transcript: '', captions: null,translated_title:'',translated_notes:'' };
 
 export function EditLessonAccessibility({ lessonId }: { lessonId: string }) {
   const path = `/courses/lessons/${lessonId}/accessibility`;
@@ -28,7 +29,7 @@ export function EditLessonAccessibility({ lessonId }: { lessonId: string }) {
   return <details className="my-4 space-y-2 rounded-lg border bg-white p-4" onToggle={event => {
     if (event.currentTarget.open && !languages) void run(async () => setLanguages(await api.get<Language[]>(path)));
   }}>
-    <summary className="cursor-pointer font-semibold">Captions and transcripts</summary>
+    <summary className="cursor-pointer font-semibold">Lesson language, captions and transcripts</summary>
     {languages && <form className="space-y-2" onSubmit={event => {
       event.preventDefault();
       void run(async () => {
@@ -42,6 +43,10 @@ export function EditLessonAccessibility({ lessonId }: { lessonId: string }) {
           onClick={() => setDraft(row)}>{row.language_name}</Button>)}
         <Button type="button" variant="ghost" size="sm" onClick={() => setDraft(blank)}>New language</Button>
       </div>
+      <label className="block text-sm">Translated lesson title<Input maxLength={200} value={draft.translated_title??''}
+        onChange={event=>setDraft({...draft,translated_title:event.target.value})} /></label>
+      <label className="block text-sm">Translated lesson notes<Textarea rows={5} maxLength={100000} value={draft.translated_notes??''}
+        onChange={event=>setDraft({...draft,translated_notes:event.target.value})} /></label>
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="text-sm">Language code<Input required maxLength={30} value={draft.language}
           onChange={event => setDraft({ ...draft, language: event.target.value })} /></label>
@@ -92,4 +97,22 @@ export function LessonTranscripts({ rows, title }: { rows: Language[]; title: st
       )}>Download transcript</Button>
     </details>,
   )}</div>;
+}
+
+export function TranslatedLesson({rows,title,preferredLanguage}: {rows:Language[];title:string;preferredLanguage?:string}) {
+  const [selected,setSelected]=useState<string>();
+  const translations=rows.filter(row=>row.translated_title||row.translated_notes);
+  const row=translations.find(item=>item.language.toLowerCase()===(selected??preferredLanguage??'').toLowerCase());
+  if(!translations.length) return null;
+  return <section className="mb-5 space-y-2 rounded border p-4">
+    <label className="text-sm">Lesson translation<select className="mt-1 block rounded border p-2" value={row?.language??''}
+      onChange={event=>setSelected(event.target.value)}>
+      <option value="">Choose a language</option>
+      {translations.map(item=><option value={item.language} key={item.language}>{item.language_name}</option>)}
+    </select></label>
+    {row && <div lang={row.language} dir="auto">
+      <h2 className="text-lg font-semibold">{row.translated_title || title}</h2>
+      <p className="whitespace-pre-wrap">{row.translated_notes}</p>
+    </div>}
+  </section>;
 }

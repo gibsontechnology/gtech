@@ -25,5 +25,5 @@ it('exports a QTI choice item with an exact answer key and escaped text', () => 
   expect(xml).toContain('<qti-value>choice-1</qti-value><qti-value>choice-2</qti-value>');
   expect(xml).toContain('Which symbols match &lt;A&gt; &amp; B?');
   expect(xml).toContain('<qti-simple-choice identifier="choice-1">&lt;A&gt;</qti-simple-choice>');
-  expect(() => qtiChoiceItem({ ...question, partial_credit: true })).toThrow('all-or-nothing item');
+  expect(() => qtiChoiceItem({ ...question, correct_answer_indices: [0,0] })).toThrow('complete choice response');
 });

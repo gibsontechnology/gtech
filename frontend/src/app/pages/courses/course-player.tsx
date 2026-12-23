@@ -2,15 +2,18 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  ChevronLeft, ChevronRight, CheckCircle, Circle, PlayCircle, FileText,
-  Code2, ChevronDown, ChevronUp, Menu, X, Award, BookOpen, Bot, Download, Share2,
+  ChevronLeft, ChevronRight, CheckCircle, Circle,
+  ChevronDown, ChevronUp, Menu, X, Award, BookOpen, Bot, Download, Share2,
 } from 'lucide-react';
 import { Button } from '../../components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../components/ui/dialog';
 import { ContentBlockRenderer } from '../../components/course/ContentBlockRenderer';
 import { QuizPlayer } from '../../components/course/QuizPlayer';
 import { AssignmentViewer } from '../../components/course/AssignmentViewer';
 import { LessonDiscussion } from '../../components/course/LessonDiscussion';
-import { LessonTranscripts, useLessonResources } from '../../components/course/LessonAccessibility';
+import { LessonTranscripts, TranslatedLesson, useLessonResources } from '../../components/course/LessonAccessibility';
+import { CourseLanguageSelect, flattenCourseSections, useCourseTranslation } from '../../components/course/CourseTranslations';
+import { LtiLessonLaunch } from '../../components/course/LtiLesson';
 import { ClassroomAssistant } from '../../components/classroom-assistant';
 import { useCourseStore, type Course, type Lesson } from '../../store/courseStore';
 import { useAuthStore } from '../../store/authStore';
@@ -18,16 +21,8 @@ import { api } from '../../utils/api';
 import { cn } from '../../components/ui/utils';
 import { sanitizeHtml } from '../../utils/sanitizeHtml';
 
-const LESSON_ICONS: Record<string, React.ElementType> = {
-  video: PlayCircle,
-  text: FileText,
-  code: Code2,
-  document: FileText,
-  mixed: BookOpen,
-};
-
 function getAllLessons(course: Course): Lesson[] {
-  return course.sections?.flatMap((s) => s.lessons) ?? [];
+  return flattenCourseSections(course.sections).flatMap(section => section.lessons);
 }
 
 /** Auto-complete lesson types that need no explicit action from the user. */
@@ -35,6 +30,8 @@ const AUTO_COMPLETE_TYPES = new Set(['text', 'document', 'code']);
 
 export function CoursePlayer() {
   const { courseId, lessonId } = useParams<{ courseId: string; lessonId: string }>();
+  const languages = useCourseTranslation(courseId);
+  const { translation } = languages;
   const navigate = useNavigate();
   const {
     getLessonProgress,
@@ -55,8 +52,10 @@ export function CoursePlayer() {
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set());
   const [currentLesson, setCurrentLesson] = useState<Lesson | null>(null);
   const [lessonLoading, setLessonLoading] = useState(false);
+  const [lessonError, setLessonError] = useState('');
   const [completionModal, setCompletionModal] = useState<{ certNumber: string; courseTitle: string; badgeIssued: boolean } | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const lessonHeading = useRef<HTMLHeadingElement>(null);
   const resources = useLessonResources(isAuthenticated ? courseId : undefined, lessonId);
   const saveInterval = useRef<ReturnType<typeof setInterval>>();
 
@@ -72,20 +71,23 @@ export function CoursePlayer() {
     if (!courseId) return;
     if (currentCourse?.id === courseId) {
       if (currentCourse.sections?.length) {
-        setExpandedSections(new Set(currentCourse.sections.map((s) => s.id)));
+        setExpandedSections(new Set(flattenCourseSections(currentCourse.sections).map(section => section.id)));
       }
       return;
     }
+    let active = true;
     api.get<Course>(`/courses/${courseId}`).then((c) => {
+      if (!active) return;
       setCurrentCourse(c);
-      if (c.sections?.length) setExpandedSections(new Set(c.sections.map((s) => s.id)));
-    }).catch(() => {});
+      if (c.sections?.length) setExpandedSections(new Set(flattenCourseSections(c.sections).map(section => section.id)));
+    }).catch(() => { if (active) setLessonError('Unable to load the course.'); });
+    return () => { active = false; };
   }, [courseId]);
 
   // ── Navigate to resume lesson when no lessonId ────────────────────────────────
   useEffect(() => {
     if (!courseId || lessonId) return;
-    const course = currentCourse;
+    const course = currentCourse?.id === courseId ? currentCourse : undefined;
     if (!course?.sections?.length) return;
     const enrollment = getEnrollment(courseId);
     const resumeId = enrollment?.last_accessed_lesson_id;
@@ -104,12 +106,17 @@ export function CoursePlayer() {
     let active = true;
     setCurrentLesson(null);
     setLessonLoading(true);
+    setLessonError('');
     api.get<Lesson>(`/courses/${courseId}/lessons/${lessonId}`)
       .then(lesson => { if (active) setCurrentLesson(lesson); })
-      .catch(() => { if (active) setCurrentLesson(null); })
+      .catch(error => { if (active) setLessonError(error instanceof Error ? error.message : 'Unable to load this lesson.'); })
       .finally(() => { if (active) setLessonLoading(false); });
     return () => { active = false; };
   }, [courseId, lessonId]);
+
+  useEffect(() => {
+    if (currentLesson?.id && !lessonLoading) lessonHeading.current?.focus();
+  }, [currentLesson?.id, lessonLoading]);
 
   // ── Restore video position ────────────────────────────────────────────────────
   useEffect(() => {
@@ -215,11 +222,11 @@ export function CoursePlayer() {
     await postProgress(true, 0);
   }, [postProgress]);
 
-  const course = currentCourse;
+  const course = currentCourse?.id === courseId ? currentCourse : null;
   if (!course) {
     return (
       <div className="flex h-screen items-center justify-center">
-        <p className="text-black/40">Loading course…</p>
+        {lessonError ? <p role="alert">{lessonError}</p> : <p role="status" className="text-black/60">Loading course…</p>}
       </div>
     );
   }
@@ -279,32 +286,36 @@ export function CoursePlayer() {
                   className="font-semibold text-sm hover:underline text-left line-clamp-2"
                   onClick={() => navigate(`/courses/${courseId}`)}
                 >
-                  {course.title}
+                  <span lang={translation?.language} dir="auto">{translation?.title ?? course.title}</span>
                 </button>
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto">
-              {course.sections?.map((section, si) => {
+            <nav id="course-lesson-list" aria-label="Course lessons" className="flex-1 overflow-y-auto">
+              {flattenCourseSections(course.sections).map((section, si) => {
                 const isOpen = expandedSections.has(section.id);
                 return (
                   <div key={section.id}>
                     <button
                       type="button"
                       className="w-full flex items-center justify-between px-4 py-3 hover:bg-black/5 text-sm font-medium"
+                      aria-expanded={isOpen}
+                      aria-controls={'player-section-' + section.id}
                       onClick={() => toggleSection(section.id)}
                     >
-                      <span className="text-left">{si + 1}. {section.title}</span>
+                      <span className="text-left" dir="auto" lang={translation?.section_titles[section.id] ? translation.language : undefined}>
+                        {si + 1}. {translation?.section_titles[section.id] ?? section.title}
+                      </span>
                       {isOpen ? <ChevronUp className="w-4 h-4 flex-shrink-0" /> : <ChevronDown className="w-4 h-4 flex-shrink-0" />}
                     </button>
-                    {isOpen && section.lessons.map((lesson, li) => {
-                      const Icon = LESSON_ICONS[lesson.lesson_type] ?? FileText;
+                    <div id={'player-section-' + section.id} hidden={!isOpen}>{section.lessons.map((lesson, li) => {
                       const lProgress = getLessonProgress(course.id, lesson.id);
                       const isActive = lesson.id === currentLesson?.id;
                       return (
                         <button
                           key={lesson.id}
                           type="button"
+                          aria-current={isActive ? 'page' : undefined}
                           onClick={() => goToLesson(lesson)}
                           className={cn(
                             'w-full flex items-center gap-3 px-4 py-2.5 text-sm text-left transition-colors border-l-2',
@@ -314,19 +325,20 @@ export function CoursePlayer() {
                           )}
                         >
                           {lProgress?.is_completed
-                            ? <CheckCircle className="w-4 h-4 text-green-500 flex-shrink-0" />
-                            : <Circle className="w-4 h-4 text-black/30 flex-shrink-0" />}
+                            ? <><CheckCircle aria-hidden="true" className="w-4 h-4 text-green-500 flex-shrink-0" />
+                              <span className="sr-only">Completed</span></>
+                            : <Circle aria-hidden="true" className="w-4 h-4 text-black/30 flex-shrink-0" />}
                           <span className="flex-1 line-clamp-2">{si + 1}.{li + 1} {lesson.title}</span>
                           {lesson.is_preview && (
                             <span className="text-xs text-primary flex-shrink-0">Preview</span>
                           )}
                         </button>
                       );
-                    })}
+                    })}</div>
                   </div>
                 );
               })}
-            </div>
+            </nav>
           </motion.aside>
         )}
       </AnimatePresence>
@@ -341,6 +353,7 @@ export function CoursePlayer() {
               onClick={() => navigate('/')}
               className="p-1.5 rounded hover:bg-black/5 text-black/40 hover:text-black/70 transition-colors"
               title="Home"
+              aria-label="Home"
             >
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M3 9.75L12 3l9 6.75V21a.75.75 0 01-.75.75H15a.75.75 0 01-.75-.75v-4.5h-4.5V21a.75.75 0 01-.75.75H3.75A.75.75 0 013 21V9.75z" />
@@ -359,6 +372,9 @@ export function CoursePlayer() {
             <button
               type="button"
               onClick={() => setSidebarOpen((v) => !v)}
+              aria-label={sidebarOpen?'Hide lesson list':'Show lesson list'}
+              aria-expanded={sidebarOpen}
+              aria-controls={sidebarOpen ? 'course-lesson-list' : undefined}
               className="p-1.5 rounded hover:bg-black/5"
             >
               {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -373,10 +389,10 @@ export function CoursePlayer() {
                 <Award className="w-4 h-4 mr-1 text-amber-500" /> Certificate
               </Button>
             )}
-            <Button size="sm" variant="outline" disabled={!prevLesson} onClick={() => prevLesson && goToLesson(prevLesson)}>
+            <Button size="sm" variant="outline" aria-label="Previous lesson" disabled={!prevLesson} onClick={() => prevLesson && goToLesson(prevLesson)}>
               <ChevronLeft className="w-4 h-4" />
             </Button>
-            <Button size="sm" variant="outline" disabled={!nextLesson} onClick={() => nextLesson && goToLesson(nextLesson)}>
+            <Button size="sm" variant="outline" aria-label="Next lesson" disabled={!nextLesson} onClick={() => nextLesson && goToLesson(nextLesson)}>
               <ChevronRight className="w-4 h-4" />
             </Button>
             {course.tutor_enabled !== false && <Button
@@ -385,6 +401,8 @@ export function CoursePlayer() {
               onClick={() => setAssistantOpen((v) => !v)}
               className="flex items-center gap-1.5"
               title="Classroom Assistant"
+              aria-label="Classroom assistant"
+              aria-expanded={assistantOpen}
             >
               <Bot className="w-4 h-4" />
               <span className="hidden sm:inline">Assistant</span>
@@ -393,18 +411,23 @@ export function CoursePlayer() {
         </div>
 
         {/* Lesson body */}
-        <div className="flex-1 overflow-y-auto">
+        <main className="flex-1 overflow-y-auto">
           {lessonLoading ? (
             <div className="flex items-center justify-center h-64">
-              <p className="text-black/40">Loading lesson…</p>
+              <p role="status" className="text-black/60">Loading lesson…</p>
             </div>
           ) : !currentLesson ? (
             <div className="flex items-center justify-center h-64">
-              <p className="text-black/40">Select a lesson to begin.</p>
+              {lessonError ? <p role="alert">{lessonError}</p> : <p className="text-black/60">Select a lesson to begin.</p>}
             </div>
           ) : (
             <div className="max-w-4xl mx-auto px-4 sm:px-8 py-8">
-              <h1 className="text-3xl mb-6">{currentLesson.title}</h1>
+              {languages.rows.length > 0 && <div className="mb-4"><CourseLanguageSelect {...languages} /></div>}
+              <h1 ref={lessonHeading} tabIndex={-1} className="text-3xl mb-6">{currentLesson.title}</h1>
+              {resources && <TranslatedLesson key={currentLesson.id + ':' + (translation?.language ?? '')}
+                rows={resources.rows} title={currentLesson.title} preferredLanguage={translation?.language} />}
+              {currentLesson.has_lti_tool && <LtiLessonLaunch key={`lti-${currentLesson.id}`} courseId={course.id} lessonId={currentLesson.id} />}
+              {currentLesson.has_cmi5_unit && <LtiLessonLaunch key={`cmi5-${currentLesson.id}`} courseId={course.id} lessonId={currentLesson.id} kind="cmi5" />}
 
               {/* ── Legacy video (lesson_type = video, no content_blocks) ── */}
               {currentLesson.lesson_type === 'video' && currentLesson.video_url && !hasContentBlocks && (
@@ -499,7 +522,7 @@ export function CoursePlayer() {
               <LessonDiscussion key={currentLesson.id} courseId={course.id} lessonId={currentLesson.id} />
             </div>
           )}
-        </div>
+        </main>
       </div>
 
       {/* ── Right panel: Classroom Assistant ── */}
@@ -518,29 +541,15 @@ export function CoursePlayer() {
       </AnimatePresence>
 
       {/* ── Course Completion Modal ── */}
-      <AnimatePresence>
-        {completionModal && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4"
-            onClick={() => setCompletionModal(null)}
-          >
-            <motion.div
-              initial={{ scale: 0.85, opacity: 0, y: 30 }}
-              animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              transition={{ type: 'spring', stiffness: 260, damping: 20 }}
-              className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-10 text-center relative"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <button
-                className="absolute top-4 right-4 text-black/30 hover:text-black transition-colors"
-                onClick={() => setCompletionModal(null)}
-              >
-                <X className="w-5 h-5" />
-              </button>
+      <Dialog open={Boolean(completionModal)} onOpenChange={open => { if (!open) setCompletionModal(null); }}>
+        {completionModal && <DialogContent
+          className="block max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-8 text-center sm:max-w-md"
+          onCloseAutoFocus={event => {
+            if (lessonHeading.current) {
+              event.preventDefault();
+              lessonHeading.current.focus();
+            }
+          }}>
 
               {/* Medal icon */}
               <div className="flex justify-center mb-6">
@@ -560,11 +569,11 @@ export function CoursePlayer() {
               </div>
 
               <p className="text-sm uppercase tracking-widest text-black/40 mb-2">Congratulations!</p>
-              <h2 className="text-2xl font-bold mb-2">Course Complete</h2>
-              <p className="text-black/60 mb-6">
+              <DialogTitle className="text-2xl font-bold mb-2">Course Complete</DialogTitle>
+              <DialogDescription className="text-black/60 mb-6">
                 You've successfully completed<br />
                 <span className="font-semibold text-black">{completionModal.courseTitle}</span>
-              </p>
+              </DialogDescription>
 
               {/* Certificate info */}
               <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-4">
@@ -634,10 +643,8 @@ export function CoursePlayer() {
                   </Button>
                 </div>
               </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+        </DialogContent>}
+      </Dialog>
     </div>
   );
 }

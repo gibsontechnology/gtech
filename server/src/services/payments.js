@@ -21,6 +21,13 @@ export async function createStripeIntent(amount, metadata = {}, currency = confi
 export async function retrieveStripeIntent(id){try{return await stripeClient().paymentIntents.retrieve(id);}catch{throw new HttpError(400,'Could not verify payment with Stripe.');}}
 export function verifyStripeWebhook(payload,signature){try{return stripeClient().webhooks.constructEvent(payload,signature,config.STRIPE_WEBHOOK_SECRET);}catch(error){throw new HttpError(400,`Webhook error: ${error.message}`);}}
 
+export const stripeCheckout = {
+  create: (options,key) => stripeClient().checkout.sessions.create(options,{idempotencyKey:key,timeout:7000,maxNetworkRetries:0}),
+  retrieve: id => stripeClient().checkout.sessions.retrieve(id,{},{timeout:7000,maxNetworkRetries:0}),
+  subscription: id=>stripeClient().subscriptions.retrieve(id,{expand:['latest_invoice']},{timeout:7000,maxNetworkRetries:0}),
+  portal: params=>stripeClient().billingPortal.sessions.create(params,{timeout:7000,maxNetworkRetries:0}),
+};
+
 const paypalBase=()=>config.PAYPAL_MODE==='live'?'https://api-m.paypal.com':'https://api-m.sandbox.paypal.com';
 async function paypalToken(){const auth=Buffer.from(`${config.PAYPAL_CLIENT_ID}:${config.PAYPAL_CLIENT_SECRET}`).toString('base64'),r=await fetch(`${paypalBase()}/v1/oauth2/token`,{method:'POST',headers:{authorization:`Basic ${auth}`,'content-type':'application/x-www-form-urlencoded'},body:'grant_type=client_credentials',signal:AbortSignal.timeout(10_000)});if(!r.ok)throw new HttpError(502,'PayPal auth failed');return(await r.json()).access_token;}
 export async function createPayPalOrder(amount, orderId, currency = config.PAYMENT_CURRENCY) {

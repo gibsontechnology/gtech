@@ -3,6 +3,7 @@ import { extname } from 'node:path';
 import { TextDecoder } from 'node:util';
 import { HttpError } from '../lib/http-error.js';
 import { prisma } from '../lib/prisma.js';
+import { extractAssignmentText } from './assignment-text.js';
 
 export const maxAttachmentBytes = 3 * 1024 * 1024;
 export const maxAttachments = 3;
@@ -66,7 +67,9 @@ export function listAssignmentRevisions(submissionId) {
 
 export async function submitAssignment(assessmentId, userId, { submission, expectedRevision, files }) {
   if (!submission && !files.length) throw new HttpError(422, 'Add a written response or at least one attachment.');
-  const attachments = files.map(validateAssignmentFile);
+  const attachments = await Promise.all(files.map(validateAssignmentFile).map(async file => ({
+    ...file, similarity_text: await extractAssignmentText(file.filename,file.buffer),
+  })));
   return prisma.$transaction(async (tx) => {
     const [assessment] = await tx.$queryRawUnsafe(
       `SELECT e.id enrollment_id,a.rubric,COALESCE(a.passing_score,70) passing_score
@@ -74,6 +77,7 @@ export async function submitAssignment(assessmentId, userId, { submission, expec
        JOIN course_sections cs ON cs.id=l.section_id JOIN courses c ON c.id=cs.course_id
        JOIN enrollments e ON e.course_id=c.id
        WHERE a.id=$1::uuid AND e.user_id=$2::uuid AND e.status='active' AND c.is_published
+       AND gtech_has_learning_access(e.user_id,e.course_id,e.subscription_only)
        AND a.assessment_type IN ('assignment','project')
        AND NOW() >= e.enrolled_at + COALESCE(l.available_after_days,0) * INTERVAL '1 day'
        FOR UPDATE OF e`, assessmentId, userId,
@@ -105,12 +109,12 @@ export async function submitAssignment(assessmentId, userId, { submission, expec
       saved.id, saved.revision, submission, saved.submitted_at, assessment.passing_score, JSON.stringify(assessment.rubric),
     );
     const savedFiles = [];
-    for (const { filename, size_bytes, buffer } of attachments) {
+    for (const { filename, size_bytes, buffer, similarity_text } of attachments) {
       const id = randomUUID();
       await tx.$executeRawUnsafe(
-        `INSERT INTO assignment_attachments(id,submission_id,revision,filename,size_bytes,content)
-         VALUES($1::uuid,$2::uuid,$3,$4,$5,decode($6,'base64'))`,
-        id, saved.id, saved.revision, filename, size_bytes, buffer.toString('base64'),
+        `INSERT INTO assignment_attachments(id,submission_id,revision,filename,size_bytes,content,similarity_text)
+         VALUES($1::uuid,$2::uuid,$3,$4,$5,decode($6,'base64'),$7)`,
+        id, saved.id, saved.revision, filename, size_bytes, buffer.toString('base64'), similarity_text,
       );
       savedFiles.push({ id, filename, size_bytes });
     }

@@ -10,7 +10,7 @@ import {
   maxAttachmentBytes, maxAttachments, setAssignmentRubric, submitAssignment,
 } from '../../services/assignments.js';
 import { uuid } from './common.js';
-import { assignmentSimilarity } from '../../services/assignment-similarity.js';
+import { addSimilaritySource, assignmentSimilarity, listSimilaritySources, removeSimilaritySource } from '../../services/assignment-similarity.js';
 
 export const courseAssignmentsRouter = Router();
 for (const param of ['assessment_id', 'submission_id', 'file_id']) {
@@ -87,6 +87,24 @@ courseAssignmentsRouter.get('/assignment-submissions/:submission_id/revisions', 
 courseAssignmentsRouter.get('/assignment-submissions/:submission_id/similarity', ...courseStaff, limit, submissionStaff, asyncHandler(async (q,s) => {
   const { revision } = z.object({ revision: z.coerce.number().int().positive().max(2_147_483_647) }).parse(q.query);
   s.set('Cache-Control', 'private, no-store').json(await assignmentSimilarity(uuid.parse(q.params.submission_id), revision));
+}));
+
+const comparisonSources = '/assessments/:assessment_id/similarity-sources';
+const comparisonSource = z.object({
+  title: z.string().trim().min(1).max(160), body: z.string().trim().min(1).max(100000),
+  source_url: z.url({ protocol: /^https$/ }).max(2048).nullable().optional(),
+});
+courseAssignmentsRouter.get(comparisonSources, ...courseStaff, limit, assessmentStaff, asyncHandler(async (q,s) => {
+  s.set('Cache-Control','private, no-store').json(await listSimilaritySources(uuid.parse(q.params.assessment_id)));
+}));
+courseAssignmentsRouter.post(comparisonSources, ...courseStaff, limit, assessmentStaff, asyncHandler(async (q,s) => {
+  s.status(201).json(await addSimilaritySource(uuid.parse(q.params.assessment_id), comparisonSource.parse(q.body)));
+}));
+courseAssignmentsRouter.delete(comparisonSources + '/:sourceId', ...courseStaff, limit, assessmentStaff, asyncHandler(async (q,s) => {
+  if (!await removeSimilaritySource(uuid.parse(q.params.assessment_id),uuid.parse(q.params.sourceId))) {
+    throw new HttpError(404,'Comparison source not found.');
+  }
+  s.status(204).end();
 }));
 
 courseAssignmentsRouter.patch('/assignment-submissions/:submission_id/grade', ...courseStaff, limit, submissionStaff, asyncHandler(async (q, s) => {

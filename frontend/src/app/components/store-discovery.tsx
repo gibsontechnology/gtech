@@ -3,6 +3,7 @@ import { Package } from 'lucide-react';
 import { Link } from 'react-router';
 import { useAuthStore } from '../store/authStore';
 import { api } from '../utils/api';
+import { formatStoreAmount } from '../utils/store-money';
 import { Button } from './ui/button';
 
 type ProductSummary = {
@@ -10,6 +11,7 @@ type ProductSummary = {
   name: string;
   image_url: string | null;
   price: string;
+  currency?: string;
   has_starting_price: boolean;
   in_stock: boolean;
 };
@@ -70,7 +72,7 @@ function ProductShelf({ title, products, action }: { title: string; products: Pr
           </div>
           <div className="space-y-1 p-3">
             <p className="font-medium">{product.name}</p>
-            <p className="text-sm">{product.has_starting_price ? 'From ' : ''}${Number(product.price).toFixed(2)}</p>
+            <p className="text-sm">{product.has_starting_price ? 'From ' : ''}{formatStoreAmount(product.price, product.currency)}</p>
             {!product.in_stock && <p className="text-xs text-black/60">Out of stock</p>}
           </div>
         </Link>

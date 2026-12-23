@@ -55,6 +55,8 @@ export interface Lesson {
   order_index: number;
   duration_seconds?: number;
   is_preview: boolean;
+  has_lti_tool?:boolean;
+  has_cmi5_unit?:boolean;
   video_url?: string;
   content?: string;
   content_blocks?: ContentBlock[];
@@ -67,6 +69,7 @@ export interface Section {
   title: string;
   order_index: number;
   lessons: Lesson[];
+  sub_sections?: Section[];
 }
 
 export interface Course {

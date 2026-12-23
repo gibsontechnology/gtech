@@ -33,6 +33,10 @@ import { AssignmentReview } from '../../components/course/AssignmentReview';
 import { QuizManagement } from '../../components/course/QuizManagement';
 import { CertificateManagement } from '../../components/course/CertificateManagement';
 import { EditLessonAccessibility } from '../../components/course/LessonAccessibility';
+import { CourseTranslationEditor } from '../../components/course/CourseTranslations';
+import { CourseXapiExport, OfflineCourseFiles } from '../../components/course/OfflineCourseFiles';
+import { Cmi5LessonSettings,LtiLessonSettings } from '../../components/course/LtiLesson';
+import { useAuthStore } from '../../store/authStore';
 import { downloadFile } from '../../components/store-downloads';
 import { LessonPublication } from '../../components/course/LessonPublication';
 import { CourseGradebook } from '../../components/course/CourseGradebook';
@@ -189,11 +193,12 @@ function InlineEdit({ value, onSave, className, placeholder, as = 'input' }: Inl
 
 interface QuizBuilderProps {
   assessment: Assessment;
+  onImport: () => Promise<void>;
   onAddQuestion: (q: Omit<QuizQuestion, 'id' | 'assessment_id'>) => Promise<void>;
   onDeleteQuestion: (qId: string) => Promise<void>;
   onUpdateQuestion: (qId: string, patch: Partial<QuizQuestion>) => Promise<void>;
 }
-function QuizBuilder({ assessment, onAddQuestion, onDeleteQuestion, onUpdateQuestion }: QuizBuilderProps) {
+function QuizBuilder({ assessment, onAddQuestion, onDeleteQuestion, onUpdateQuestion, onImport }: QuizBuilderProps) {
   const { courseId = '' } = useParams();
   const [adding, setAdding] = useState(false);
   const [qText, setQText] = useState('');
@@ -241,7 +246,7 @@ function QuizBuilder({ assessment, onAddQuestion, onDeleteQuestion, onUpdateQues
   return (
     <div className="space-y-3">
       <QuizManagement assessmentId={assessment.id} courseId={courseId}
-        poolSize={assessment.question_pool_size} bankSize={assessment.questions.length} />
+        poolSize={assessment.question_pool_size} bankSize={assessment.questions.length} onImport={onImport} />
       {assessment.questions.map((q, qi) => (
         <div key={q.id} className="border rounded-lg p-3 bg-white shadow-sm">
           <div className="flex items-start justify-between gap-2 mb-2">
@@ -258,10 +263,10 @@ function QuizBuilder({ assessment, onAddQuestion, onDeleteQuestion, onUpdateQues
             ))}
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
-            {(q.max_points ?? 1) === 1 && !q.partial_credit && <Button size="sm" variant="outline" onClick={async () => {
+            <Button size="sm" variant="outline" onClick={async () => {
               try { downloadFile(await api.getBlob(`/courses/questions/${q.id}/qti`), `question-${q.id}.xml`); }
               catch (failure) { setError(failure instanceof Error ? failure.message : 'Unable to export this question.'); }
-            }}>Export QTI item</Button>}
+            }}>Export QTI item</Button>
             <label>Points <Input className="inline-block w-20" type="number" min={1} max={100}
               defaultValue={q.max_points ?? 1} onBlur={async (event) => {
                 const target = event.currentTarget;
@@ -478,6 +483,7 @@ function BlockCard({ block, index, total, onUpdate, onDelete, onMoveUp, onMoveDo
 // ─── Assessment Section ───────────────────────────────────────────────────────
 
 interface AssessmentSectionProps {
+  onImport: () => Promise<void>;
   lessonId: string;
   assessments: Assessment[];
   onAdd: (a: Partial<Assessment>) => Promise<void>;
@@ -486,7 +492,7 @@ interface AssessmentSectionProps {
   onDeleteQuestion: (assessmentId: string, qId: string) => Promise<void>;
   onUpdateQuestion: (qId: string, patch: Partial<QuizQuestion>) => Promise<void>;
 }
-function AssessmentSection({ assessments, onAdd, onDelete, onAddQuestion, onDeleteQuestion, onUpdateQuestion }: AssessmentSectionProps) {
+function AssessmentSection({ assessments, onAdd, onDelete, onAddQuestion, onDeleteQuestion, onUpdateQuestion, onImport }: AssessmentSectionProps) {
   const [open, setOpen] = useState(true);
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState('');
@@ -563,6 +569,7 @@ function AssessmentSection({ assessments, onAdd, onDelete, onAddQuestion, onDele
                 {a.assessment_type === 'quiz' && (
                   <QuizBuilder
                     assessment={a}
+                    onImport={onImport}
                     onAddQuestion={q => onAddQuestion(a.id, q)}
                     onDeleteQuestion={qId => onDeleteQuestion(a.id, qId)}
                     onUpdateQuestion={onUpdateQuestion}
@@ -630,6 +637,7 @@ function AssessmentSection({ assessments, onAdd, onDelete, onAddQuestion, onDele
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export function CourseBuilder() {
+  const isAdmin=useAuthStore(state=>Boolean(state.user?.is_admin));
   const [searchParams] = useSearchParams();
   const inboxLessonId = searchParams.get('view') === 'discussion' ? searchParams.get('lesson') : null;
   const { courseId } = useParams<{ courseId: string }>();
@@ -1328,8 +1336,20 @@ export function CourseBuilder() {
 
               {/* ── Assessments ── */}
               <EditLessonAccessibility key={selectedLesson.id} lessonId={selectedLesson.id} />
+              <OfflineCourseFiles key={`offline-${selectedLesson.id}`} lessonId={selectedLesson.id} />
+              {isAdmin && <LtiLessonSettings key={`lti-${selectedLesson.id}`} lessonId={selectedLesson.id} />}
+              {isAdmin && <Cmi5LessonSettings key={`cmi5-${selectedLesson.id}`} lessonId={selectedLesson.id} />}
               <LessonPublication key={selectedLesson.id} lessonId={selectedLesson.id} />
               <AssessmentSection
+                onImport={async () => {
+                  const id=selectedLesson.id;
+                  const assessments=await api.get<Assessment[]>(`/courses/lessons/${id}/assessments`);
+                  const refresh=(section:Section):Section=>({...section,
+                    lessons:section.lessons.map(lesson=>lesson.id===id?{...lesson,assessments}:lesson),
+                    sub_sections:section.sub_sections?.map(refresh) ?? [],
+                  });
+                  setCourse(current=>current?{...current,sections:current.sections.map(refresh)}:current);
+                }}
                 lessonId={selectedLesson.id}
                 assessments={selectedLesson.assessments ?? []}
                 onAdd={data => addAssessment(selectedLesson.id, data)}
@@ -1514,6 +1534,8 @@ export function CourseBuilder() {
               {tutorError && <p role="alert" className="text-xs text-destructive">{tutorError}</p>}
             </div>
             <CertificateManagement courseId={course.id} />
+            <CourseXapiExport courseId={course.id} />
+            <CourseTranslationEditor key={course.id} courseId={course.id} sections={course.sections} />
             <div className="col-span-2 space-y-1">
               <label className="flex items-center gap-2 text-sm"><input type="checkbox"
                 checked={Boolean(course.offline_notes_enabled)} disabled={notesSaving} onChange={async event => {

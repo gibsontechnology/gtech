@@ -31,9 +31,10 @@ it('records guest history locally and lets the shopper clear it', async () => {
 });
 
 it('links related product cards to their detail pages', async () => {
-  vi.mocked(api.get).mockResolvedValueOnce([item]);
+  vi.mocked(api.get).mockResolvedValueOnce([{ ...item, currency: 'LRD' }]);
   render(<MemoryRouter><RelatedProducts productId="source" /></MemoryRouter>);
   await waitFor(() => expect(api.get).toHaveBeenCalledWith('/ecommerce/products/source/related'));
   expect(await screen.findByRole('heading', { name: 'Related products' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /Shirt/ })).toHaveAttribute('href', '/store/product/' + productId);
+  expect(screen.getByText(/^From LRD\s+12\.00$/)).toBeInTheDocument();
 });

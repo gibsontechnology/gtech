@@ -24,6 +24,7 @@ export interface CartItem {
 
 export interface CartData {
   items: CartItem[];
+  currency?: string;
   subtotal: number;
   tax: number;
   total: number;

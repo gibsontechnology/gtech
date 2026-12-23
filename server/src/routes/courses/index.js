@@ -9,8 +9,12 @@ import { courseGradebookRouter } from './gradebook.js';
 import { learningPathsRouter } from './learning-paths.js';
 import { courseCohortsRouter } from './cohorts.js';
 import { discussionsRouter } from './discussions.js';
+import { courseBundlesRouter } from './bundles.js';
+import { courseTranslationsRouter } from './translations.js';
 
 export const coursesRouter=Router();
+coursesRouter.use(courseBundlesRouter);
+coursesRouter.use(courseTranslationsRouter);
 coursesRouter.use(courseBuilderRouter);
 coursesRouter.use(courseAssignmentsRouter);
 coursesRouter.use(courseGradebookRouter);

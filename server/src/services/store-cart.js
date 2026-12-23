@@ -45,6 +45,7 @@ export function readCart(db, userId) {
 export function cartResponse(rows, productOut) {
   const { subtotal, tax } = calculateCart(rows);
   return {
+    currency: config.PAYMENT_CURRENCY,
     items: rows.map((row) => {
       let available = true;
       try { assertPurchasable(row, row.quantity); }

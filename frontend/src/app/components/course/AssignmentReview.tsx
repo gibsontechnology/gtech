@@ -4,6 +4,7 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
 import { AssignmentAttachments, type AssignmentSubmission, type RubricCriterion } from './AssignmentAttachments';
+import { AssignmentSources } from './AssignmentSources';
 
 type LearnerSubmission = AssignmentSubmission & { learner_name: string };
 type AssignmentReviewProps = { assessmentId: string; initialRubric?: RubricCriterion[] };
@@ -79,6 +80,7 @@ function ReviewContent({ assessmentId, initialRubric }: AssignmentReviewProps) {
       {notice && <p role="status" className="text-sm">{notice}</p>}
     </form>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    <AssignmentSources assessmentId={assessmentId} />
     <div className="flex flex-wrap justify-between gap-2">
       <h4 className="font-semibold">Learner submissions</h4>
       <Button variant="outline" size="sm" onClick={() => void load()}>Refresh submissions</Button>
@@ -99,6 +101,7 @@ function SubmissionGrade({ submission, onSaved }: { submission: LearnerSubmissio
   const [similarity, setSimilarity] = useState<{
     comparable: boolean; compared: number; truncated: boolean;
     matches: Array<{ id: string; revision: number; learner_name: string; percent: number }>;
+    sources_compared: number; source_matches: Array<{ id: string; title: string; source_url: string | null; percent: number }>;
   }>();
   const [checking, setChecking] = useState(false);
   const basePath = `/courses/assignment-submissions/${submission.id}`;
@@ -149,11 +152,18 @@ function SubmissionGrade({ submission, onSaved }: { submission: LearnerSubmissio
     {similarity && <div className="space-y-1 rounded border p-3 text-sm" role="status">
       {similarity.comparable ? <>
         <p>Compared with {similarity.compared} other responses to this assessment{similarity.truncated ? ' among the 200 most recent' : ''}.</p>
+        <p>Compared with {similarity.sources_compared} instructor reference sources.</p>
         <p>Shared wording can come from citations or the assignment prompt. Review matches before grading.</p>
         {similarity.matches.length > 0 ? <ul className="list-inside list-disc">
           {similarity.matches.map(match => <li key={match.id}>{match.learner_name}, revision {match.revision}: {match.percent}% shared wording</li>)}
         </ul> : <p>No matches reached 30%.</p>}
-      </> : <p>Add at least 25 words of written response for comparison. Attachments are excluded.</p>}
+        {!!similarity.source_matches.length && <ul className="list-inside list-disc">
+          {similarity.source_matches.map(source => <li key={source.id}>
+            {source.source_url ? <a className="underline" href={source.source_url} target="_blank" rel="noreferrer">{source.title}</a> : source.title}
+            {' '}{source.percent}% shared wording
+          </li>)}
+        </ul>}
+      </> : <p>Similarity review needs at least 25 words of written or extractable attachment text.</p>}
     </div>}
     {submission.status === 'passed' ? <>
       {rubric.length > 0 && <ul className="text-sm">{rubric.map((criterion, index) => <li key={index}>{criterion.title}: {submission.criterion_scores?.[index]} / {criterion.max_points}</li>)}</ul>}

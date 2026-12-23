@@ -32,7 +32,10 @@ export function updateFulfillment(orderId, { status, tracking_number, shipping_c
     if (!allowed[current.status]?.includes(status)) {
       throw new HttpError(409, `Cannot move an order from ${current.status} to ${status}`);
     }
-    if (status === 'processing') return beginFulfillment(tx, orderId, { source: 'staff', actorId });
+    if (status === 'processing') {
+      if(current.payment_review_required && !current.payment_reviewed_at) throw new HttpError(409,'Approve the payment review first.');
+      return beginFulfillment(tx, orderId, { source: 'staff', actorId });
+    }
 
     const [order] = await tx.$queryRawUnsafe(
       `UPDATE orders SET status=$1::text::orderstatus,
@@ -54,7 +57,8 @@ export function updateFulfillment(orderId, { status, tracking_number, shipping_c
 
 export async function beginFulfillment(tx, orderId, event) {
   const [order] = await tx.$queryRawUnsafe(
-    "UPDATE orders SET status='processing',updated_at=NOW() WHERE id=$1::uuid AND status='paid' RETURNING *", orderId,
+    `UPDATE orders SET status='processing',updated_at=NOW() WHERE id=$1::uuid AND status='paid'
+     AND (NOT payment_review_required OR payment_reviewed_at IS NOT NULL) RETURNING *`, orderId,
   );
   if (!order) return null;
   await recordOrderEvent(tx, orderId, 'processing', event);

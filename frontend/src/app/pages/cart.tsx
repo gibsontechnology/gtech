@@ -8,6 +8,7 @@ import { SavedCarts } from '../components/saved-carts';
 import { useCartStore } from '../store/cartStore';
 import { useAuthStore } from '../store/authStore';
 import { api } from '../utils/api';
+import { formatStoreAmount } from '../utils/store-money';
 
 function CartReminders() {
   const [enabled, setEnabled] = useState<boolean>();
@@ -106,9 +107,9 @@ export function Cart() {
                       {item.available === false && <p className="text-sm text-destructive">This selection is unavailable in the requested quantity.</p>}
                       <p className="text-sm text-black/50 mb-2">{item.product.category?.name}</p>
                       <div className="flex items-center gap-2">
-                        <p className="text-lg text-primary">${Number(item.unit_price ?? item.product.discounted_price ?? item.product.price).toFixed(2)}</p>
+                        <p className="text-lg text-primary">{formatStoreAmount(item.unit_price ?? item.product.discounted_price ?? item.product.price, cart.currency)}</p>
                         {!item.variant_id && item.product.original_price != null && Number(item.product.original_price) > Number(item.product.discounted_price ?? item.product.price) && (
-                          <p className="text-sm text-black/40 line-through">${Number(item.product.original_price).toLocaleString()}</p>
+                          <p className="text-sm text-black/40 line-through">{formatStoreAmount(item.product.original_price, cart.currency)}</p>
                         )}
                       </div>
                     </div>
@@ -145,16 +146,16 @@ export function Cart() {
                 <div className="space-y-3 mb-6">
                   <div className="flex justify-between text-black/60">
                     <span>Subtotal</span>
-                    <span>${Number(cart.subtotal).toFixed(2)}</span>
+                    <span>{formatStoreAmount(cart.subtotal, cart.currency)}</span>
                   </div>
                   <div className="flex justify-between text-black/60">
                     <span>Tax</span>
-                    <span>${Number(cart.tax).toFixed(2)}</span>
+                    <span>{formatStoreAmount(cart.tax, cart.currency)}</span>
                   </div>
                   <div className="border-t border-black/10 pt-3">
                     <div className="flex justify-between text-xl">
                       <span>Total</span>
-                      <span className="text-primary">${Number(cart.total).toFixed(2)}</span>
+                      <span className="text-primary">{formatStoreAmount(cart.total, cart.currency)}</span>
                     </div>
                   </div>
                 </div>

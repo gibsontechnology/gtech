@@ -11,6 +11,9 @@ import { cancelUnpaidOrder, createOrderFromCart } from '../services/order-lifecy
 import { renderOrderDocument } from '../services/order-documents.js';
 import { getStockAudit, reconcileStoreStock } from '../services/store-inventory.js';
 import { reminderPreference, saveReminderPreference } from '../services/store-cart-reminders.js';
+import { disableGiftCard, issueGiftCard, listGiftCards, viewGiftCardBalance } from '../services/store-gift-cards.js';
+import { approveReferralReward, claimReferral, referralAccount } from '../services/store-referrals.js';
+import { checkoutPaymentPolicy } from '../services/store-currency.js';
 import { addStoreDownload, getOrderDownload, listOrderDownloads, listStoreDownloads, maxDownloadBytes, retireStoreDownload } from '../services/store-downloads.js';
 import { addToStoreCart, cartResponse, readCart, removeFromStoreCart, updateStoreCart } from '../services/store-cart.js';
 import { listProductVariants, saveProductVariant } from '../services/store-variants.js';
@@ -29,6 +32,7 @@ import {
 } from '../services/store-saved-shopping.js';
 
 export const ecommerceRouter=Router();
+ecommerceRouter.get('/payment-methods',limit10,(_q,s)=>s.json(checkoutPaymentPolicy()));
 ecommerceRouter.get('/cart/reminders', requireUser, limit10, asyncHandler(async (q,s) => {
   s.set('Cache-Control','private, no-store').json(await reminderPreference(String(q.user.id)));
 }));
@@ -86,22 +90,22 @@ const catalogQuery = z.object({
 ecommerceRouter.get('/products/search', catalogLimit, asyncHandler(async (q, s) => {
   const { min_price, max_price, page_size, ...query } = catalogQuery.parse(q.query);
   const result = await searchStore({ ...query, minPrice: min_price, maxPrice: max_price, pageSize: page_size });
-  s.json(result);
+  s.json({ ...result, currency: config.PAYMENT_CURRENCY });
 }));
 ecommerceRouter.get('/products/suggestions', catalogLimit, asyncHandler(async (q, s) => {
   const { q: term } = z.object({ q: searchTerm.refine((value) => value.length >= 2, 'Enter at least two characters.') }).parse(q.query);
   s.json(await suggestStoreProducts(term));
 }));
 ecommerceRouter.get('/products/:id/related', catalogLimit, asyncHandler(async (q, s) => {
-  s.json(await relatedStoreProducts(uuid.parse(q.params.id)));
+  s.json((await relatedStoreProducts(uuid.parse(q.params.id))).map(withStoreCurrency));
 }));
 ecommerceRouter.get('/product-summaries', catalogLimit, asyncHandler(async (q, s) => {
   const ids = z.string().max(739).transform((value) => value.split(','))
     .pipe(z.array(uuid).min(1).max(20)).parse(q.query.ids);
-  s.json(await guestViewedProducts([...new Set(ids)]));
+  s.json((await guestViewedProducts([...new Set(ids)])).map(withStoreCurrency));
 }));
 ecommerceRouter.get('/recently-viewed', requireUser, orderActivityLimiter, asyncHandler(async (q, s) => {
-  s.set('Cache-Control', 'private, no-store').json(await recentlyViewedProducts(String(q.user.id)));
+  s.set('Cache-Control', 'private, no-store').json((await recentlyViewedProducts(String(q.user.id))).map(withStoreCurrency));
 }));
 ecommerceRouter.put('/recently-viewed/:id', requireUser, orderActivityLimiter, asyncHandler(async (q, s) => {
   await recordStoreProductView(String(q.user.id), uuid.parse(q.params.id));
@@ -111,10 +115,14 @@ ecommerceRouter.delete('/recently-viewed', requireUser, orderActivityLimiter, as
   await clearStoreProductViews(String(q.user.id));
   s.set('Cache-Control', 'private, no-store').status(204).end();
 }));
+function withStoreCurrency(product) {
+  return { ...product, currency: config.PAYMENT_CURRENCY };
+}
+
 ecommerceRouter.get('/products/:id', asyncHandler(async (q, s) => {
   const id = uuid.parse(q.params.id);
   const product = await getProduct(id, true);
-  s.json({ ...productOut(product), variants: await listProductVariants(id) });
+  s.json({ ...withStoreCurrency(productOut(product)), variants: await listProductVariants(id) });
 }));
 ecommerceRouter.patch('/products/:id',...admin,asyncHandler(async(q,s)=>{const id=uuid.parse(q.params.id),old=await getProduct(id),b=Object.fromEntries(Object.entries(productPatchSchema.parse(q.body)).filter(([key]) => Object.hasOwn(q.body, key))),original=Object.hasOwn(b,'original_price')?b.original_price:(old.original_price==null?null:Number(old.original_price)),discount=Object.hasOwn(b,'discounted_price')?b.discounted_price:(old.discounted_price==null?null:Number(old.discounted_price));if(original!=null&&discount!=null&&discount>original)throw new HttpError(422,'Discounted price cannot be greater than original price');if(b.image_urls){if(b.image_url&&!b.image_urls.includes(b.image_url))b.image_urls.unshift(b.image_url);if(b.image_urls.length&&b.image_url===undefined)b.image_url=b.image_urls[0];if(!b.image_urls.length&&b.image_url===undefined)b.image_url=null;}else if(b.image_url){b.image_urls=[b.image_url,...(old.image_urls??[]).filter((x)=>x!==b.image_url)];}const stock=b.stock_quantity??old.stock_quantity??0;if((b.in_stock??old.in_stock)&&stock===0)throw new HttpError(422,'In-stock products must have positive stock');const e=Object.entries(b),vals=e.map(([k,v])=>['image_urls','bullet_points','specifications'].includes(k)?JSON.stringify(v):v),sets=e.map(([k],i)=>`${k}=$${i+1}${['image_urls','bullet_points','specifications'].includes(k)?'::jsonb':''}`);vals.push(id);await prisma.$executeRawUnsafe(`UPDATE products SET ${sets.join(',')}${sets.length?',':''}updated_at=NOW() WHERE id=$${vals.length}::uuid`,...vals);s.json(productOut(await getProduct(id)));}));
 ecommerceRouter.delete('/products/:id',...admin,asyncHandler(async(q,s)=>{const n=await prisma.$executeRawUnsafe('DELETE FROM products WHERE id=$1::uuid',uuid.parse(q.params.id));if(!n)throw new HttpError(404,'Product not found');s.status(204).end();}));
@@ -244,7 +252,7 @@ ecommerceRouter.delete('/cart', requireUser, asyncHandler(async (q, s) => {
   s.status(204).end();
 }));
 
-export const orderOut=async(order,db=prisma)=>{const items=await db.$queryRawUnsafe('SELECT id,product_id,product_name,variant_id,variant_title,sku,quantity,unit_price,total_price,discount_amount FROM order_items WHERE order_id=$1::uuid',String(order.id));return{id:order.id,status:order.status,subtotal:String(order.subtotal),tax:String(order.tax),discount_amount:String(order.discount_amount??0),promotion:order.promotion??null,shipping_amount:String(order.shipping_amount??0),shipping_method:order.shipping_method??null,total:String(order.total),payment_provider:order.payment_provider,payment_status:order.payment_status,payment_currency:order.payment_currency??config.PAYMENT_CURRENCY,can_cancel:!order.payment_started_at&&!order.payment_reference&&!order.payment_intent_id,billing_email:order.billing_email,billing_name:order.billing_name,phone_number:order.phone_number,shipping_address:order.shipping_address,tracking_number:order.tracking_number,shipping_carrier:order.shipping_carrier,created_at:order.created_at,updated_at:order.updated_at,shipped_at:order.shipped_at,delivered_at:order.delivered_at,items:items.map((x)=>({...x,unit_price:String(x.unit_price),total_price:String(x.total_price),discount_amount:String(x.discount_amount??0)}))};};
+export const orderOut=async(order,db=prisma)=>{const items=await db.$queryRawUnsafe('SELECT id,product_id,product_name,variant_id,variant_title,sku,quantity,unit_price,total_price,discount_amount FROM order_items WHERE order_id=$1::uuid',String(order.id));return{id:order.id,status:order.status,subtotal:String(order.subtotal),tax:String(order.tax),gift_card_amount:String(order.gift_card_amount??0),discount_amount:String(order.discount_amount??0),promotion:order.promotion??null,shipping_amount:String(order.shipping_amount??0),shipping_method:order.shipping_method??null,total:String(order.total),payment_provider:order.payment_provider,payment_status:order.payment_status,payment_under_review:Boolean(order.payment_review_required&&!order.payment_reviewed_at),payment_currency:order.payment_currency??config.PAYMENT_CURRENCY,can_cancel:!order.payment_started_at&&!order.payment_reference&&!order.payment_intent_id,billing_email:order.billing_email,billing_name:order.billing_name,phone_number:order.phone_number,shipping_address:order.shipping_address,tracking_number:order.tracking_number,shipping_carrier:order.shipping_carrier,created_at:order.created_at,updated_at:order.updated_at,shipped_at:order.shipped_at,delivered_at:order.delivered_at,items:items.map((x)=>({...x,unit_price:String(x.unit_price),total_price:String(x.total_price),discount_amount:String(x.discount_amount??0)}))};};
 ecommerceRouter.get('/orders',requireUser,asyncHandler(async(q,s)=>{const rows=await prisma.$queryRawUnsafe('SELECT * FROM orders WHERE user_id=$1::uuid ORDER BY created_at DESC',String(q.user.id));s.json(await Promise.all(rows.map((x)=>orderOut(x))));}));
 ecommerceRouter.get('/orders/:id',requireUser,asyncHandler(async(q,s)=>{const rows=await prisma.$queryRawUnsafe('SELECT * FROM orders WHERE id=$1::uuid AND user_id=$2::uuid',uuid.parse(q.params.id),String(q.user.id));if(!rows.length)throw new HttpError(404,'Order not found');s.json(await orderOut(rows[0]));}));
 ecommerceRouter.post('/orders/:id/reorder', requireUser, orderActivityLimiter, asyncHandler(async (q,s) => {
@@ -335,6 +343,35 @@ ecommerceRouter.get('/cart/promotion', requireUser, orderActivityLimiter, asyncH
   s.set('Cache-Control', 'private, no-store').json(await quoteStorePromotion(String(q.user.id), code));
 }));
 
+const giftCode = z.string().trim().toUpperCase().regex(/^[A-F0-9]{32}$/);
+ecommerceRouter.post('/gift-cards/balance',requireUser,limit10,asyncHandler(async (q,s) => {
+  const { code } = z.object({ code:giftCode }).parse(q.body);
+  s.set('Cache-Control','private, no-store').json(await viewGiftCardBalance(code,String(q.user.id)));
+}));
+ecommerceRouter.get('/referrals',requireUser,limit10,asyncHandler(async(q,s) => {
+  s.set('Cache-Control','private, no-store').json(await referralAccount(String(q.user.id)));
+}));
+ecommerceRouter.post('/referrals/claim',requireUser,limit10,asyncHandler(async(q,s) => {
+  const { code } = z.object({code:z.string().trim().toUpperCase().regex(/^[A-F0-9]{24}$/)}).parse(q.body);
+  s.status(201).json(await claimReferral(String(q.user.id),code));
+}));
+ecommerceRouter.post('/admin/orders/:id/referral-reward',...admin,limit10,asyncHandler(async(q,s) => {
+  s.status(201).json(await approveReferralReward(uuid.parse(q.params.id),String(q.user.id)));
+}));
+ecommerceRouter.get('/admin/gift-cards',...admin,limit10,asyncHandler(async (_q,s) => {
+  s.set('Cache-Control','private, no-store').json(await listGiftCards());
+}));
+ecommerceRouter.post('/admin/gift-cards',...admin,limit10,asyncHandler(async (q,s) => {
+  const { amount_cents,expires_at } = z.object({
+    amount_cents:z.number().int().min(1).max(10000000),
+    expires_at:z.iso.datetime({offset:true}).refine(value => Date.parse(value)>Date.now()).nullable().default(null),
+  }).parse(q.body);
+  s.set('Cache-Control','private, no-store').status(201).json(await issueGiftCard(String(q.user.id),amount_cents,expires_at));
+}));
+ecommerceRouter.delete('/admin/gift-cards/:id',...admin,limit10,asyncHandler(async (q,s) => {
+  await disableGiftCard(uuid.parse(q.params.id));
+  s.status(204).end();
+}));
 const checkoutBody = z.object({
   payment_provider: z.enum(['stripe', 'paypal', 'momo']),
   billing_email: z.string().trim().email().max(255),
@@ -347,6 +384,8 @@ const checkoutBody = z.object({
   }),
   shipping_selection: z.object({ rate_id: uuid, amount: priceInput }).optional(),
   coupon_code: couponCode.optional(),
+  gift_card_code: giftCode.optional(),
+  expected_gift_credit: priceInput.optional(),
   expected_pricing: z.object({
     subtotal: priceInput, discount: priceInput, tax: priceInput, promotion_id: uuid.nullable(),
   }).optional(),
@@ -357,6 +396,7 @@ ecommerceRouter.post('/orders/checkout', requireUser, limit10, asyncHandler(asyn
     userId: String(q.user.id), paymentProvider: body.payment_provider, billingEmail: body.billing_email,
     billingName: body.billing_name, phoneNumber: body.phone_number, shippingAddress: body.shipping_address,
     shippingSelection: body.shipping_selection, couponCode: body.coupon_code, expectedPricing: body.expected_pricing,
+    giftCardCode:body.gift_card_code, expectedGiftCredit:body.expected_gift_credit,
   });
   s.status(201).json(await orderOut(order));
 }));

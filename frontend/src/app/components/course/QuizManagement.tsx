@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../../utils/api';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
+import { downloadFile } from '../store-downloads';
 
 type Learner = { id: string; user_name?: string; user_email: string; status: string };
 type Item = {
@@ -9,8 +10,8 @@ type Item = {
   shown: number; fully_correct: number; skipped: number; average_percent: number;
 };
 
-export function QuizManagement({ assessmentId, courseId, poolSize, bankSize }: {
-  assessmentId: string; courseId: string; poolSize?: number; bankSize: number;
+export function QuizManagement({ assessmentId, courseId, poolSize, bankSize, onImport }: {
+  assessmentId: string; courseId: string; poolSize?: number; bankSize: number; onImport:() => Promise<void>;
 }) {
   const base = `/courses/assessments/${assessmentId}`;
   const [pool, setPool] = useState(String(poolSize ?? ''));
@@ -21,6 +22,7 @@ export function QuizManagement({ assessmentId, courseId, poolSize, bankSize }: {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [qti,setQti]=useState<File>();
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -33,6 +35,21 @@ export function QuizManagement({ assessmentId, courseId, poolSize, bankSize }: {
 
   return <details className="rounded-lg border p-3 text-sm">
     <summary className="cursor-pointer font-medium">Quiz settings and item analysis</summary>
+    <div className="mt-3 flex flex-wrap items-end gap-2">
+      <Button type="button" variant="outline" size="sm" disabled={busy || !bankSize} onClick={()=>void run(async()=>{
+        downloadFile(await api.getBlob(`${base}/qti`),`quiz-${assessmentId}.zip`);
+      })}>Export QTI package</Button>
+      <label>Import QTI choice questions<Input type="file" accept=".zip,application/zip"
+        onChange={event=>setQti(event.currentTarget.files?.[0])} /></label>
+      <Button type="button" variant="outline" size="sm" disabled={busy || !qti} onClick={()=>void run(async()=>{
+        if(!qti) return;
+        const form=new FormData();form.append('package',qti);
+        const {imported}=await api.postForm<{imported:number}>(`${base}/qti`,form);
+        setQti(undefined);
+        await onImport();
+        setMessage(`Imported ${imported} question(s).`);
+      })}>Import package</Button>
+    </div>
     <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(event) => {
       event.preventDefault();
       void run(async () => {

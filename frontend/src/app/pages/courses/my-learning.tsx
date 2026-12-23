@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { LearningRecommendations } from '../../components/course/LearningRecommendations';
 import { LearnerCohorts } from '../../components/course/CourseCohorts';
+import { CourseSubscriptions } from '../../components/course/CourseBundles';
 import { DiscussionInbox } from '../../components/course/DiscussionInbox';
 import { motion } from 'motion/react';
 import {
@@ -326,6 +327,7 @@ export function MyLearning() {
           <div className="flex items-start justify-between mb-8">
             <div>
               <h1 className="text-4xl mb-1">My Learning</h1>
+              <CourseSubscriptions />
               <Link className="text-sm font-medium underline" to="/courses/paths">My learning paths</Link>
               <p className="text-black/50">
                 {user?.full_name ? `Welcome back, ${user.full_name.split(' ')[0]}!` : 'Welcome back!'}{' '}

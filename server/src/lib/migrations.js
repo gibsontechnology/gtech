@@ -8,7 +8,28 @@ const migrationsDir=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'.
 // Migrations in this project are deliberately plain DDL files. Prisma's
 // PostgreSQL driver accepts one prepared statement at a time, so execute each
 // statement separately while keeping the complete file atomic.
-const sqlStatements=(sql)=>sql.split(';').map((statement)=>statement.trim()).filter(Boolean);
+export function sqlStatements(sql) {
+  const tokens = /--[^\r\n]*|\/\*[\s\S]*?\*\/|[eE]'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"(?:\"\"|[^"])*"|(\$(?:[A-Za-z_][A-Za-z_0-9]*)?\$)|;/g;
+  const statements = [];
+  let start = 0;
+  for (let token = tokens.exec(sql); token; token = tokens.exec(sql)) {
+    const delimiter = token[1];
+    if (delimiter) {
+      const end = sql.indexOf(delimiter, tokens.lastIndex);
+      if (end === -1) throw new Error('Unterminated dollar-quoted migration body.');
+      tokens.lastIndex = end + delimiter.length;
+    } else if (token[0] === ';') {
+      statements.push(sql.slice(start, token.index).trim());
+      start = tokens.lastIndex;
+    }
+  }
+  statements.push(sql.slice(start).trim());
+  return statements.filter(statement => statement && sqlHasContent(statement));
+}
+
+function sqlHasContent(statement) {
+  return statement.replace(/^(?:\s+|--[^\r\n]*|\/\*[\s\S]*?\*\/)+/, '').length > 0;
+}
 
 export async function runSqlMigrations(){
   await prisma.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');

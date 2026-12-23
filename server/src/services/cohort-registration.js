@@ -30,6 +30,7 @@ export function listCohortRegistration(courseId, userId) {
        CASE WHEN m.enrollment_id IS NOT NULL THEN 'member' WHEN w.enrollment_id IS NOT NULL THEN 'waitlisted' END state
      FROM course_cohorts h JOIN courses c ON c.id=h.course_id AND c.is_published
      JOIN enrollments e ON e.course_id=c.id AND e.user_id=$2::uuid AND e.status='active'
+       AND gtech_has_learning_access(e.user_id,e.course_id,e.subscription_only)
      LEFT JOIN course_cohort_members m ON m.cohort_id=h.id AND m.enrollment_id=e.id
      LEFT JOIN course_cohort_waitlist w ON w.cohort_id=h.id AND w.enrollment_id=e.id
      WHERE h.course_id=$1::uuid AND (h.self_registration OR m.enrollment_id IS NOT NULL OR w.enrollment_id IS NOT NULL)
@@ -50,6 +51,7 @@ export async function fillCohortSeats(tx, courseId, cohortId) {
     `WITH next AS (
        SELECT w.enrollment_id FROM course_cohort_waitlist w JOIN enrollments e ON e.id=w.enrollment_id
        WHERE w.cohort_id=$1::uuid AND e.course_id=$2::uuid AND e.status='active'
+       AND gtech_has_learning_access(e.user_id,e.course_id,e.subscription_only)
        ORDER BY w.queued_at,w.enrollment_id LIMIT (SELECT CASE WHEN $3::int IS NULL THEN NULL
          ELSE GREATEST(0,$3::int-COUNT(*)::int) END FROM course_cohort_members WHERE cohort_id=$1::uuid)
      ), enrolled AS (
@@ -65,7 +67,8 @@ export async function setCohortRegistration(courseId, cohortId, userId, join) {
     const cohort = await lockRegistration(tx, courseId, cohortId);
     const [enrollment] = await tx.$queryRawUnsafe(
       `SELECT e.id,EXISTS(SELECT 1 FROM course_cohort_members m WHERE m.enrollment_id=e.id AND m.cohort_id=$3::uuid) member
-       FROM enrollments e WHERE e.course_id=$1::uuid AND e.user_id=$2::uuid AND e.status='active'`,
+       FROM enrollments e WHERE e.course_id=$1::uuid AND e.user_id=$2::uuid AND e.status='active'
+       AND gtech_has_learning_access(e.user_id,e.course_id,e.subscription_only)`,
       courseId, userId, cohortId,
     );
     if (!enrollment || !cohort.is_published) throw new HttpError(404, 'Active cohort enrollment unavailable.');

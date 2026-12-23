@@ -31,6 +31,9 @@ async function initiateLocked(orderId, actorId, provider, phone) {
       throw new HttpError(409, 'Order is no longer awaiting payment.');
     }
     if (order.payment_provider !== provider) throw new HttpError(409, 'Use the payment method chosen for this order.');
+    if (order.payment_review_required && !order.payment_reviewed_at) {
+      throw new HttpError(409,'This order is awaiting a store review. Check Order History for updates.');
+    }
     if (provider === 'momo' && !order.phone_number && !phone) throw new HttpError(422, 'Add a Mobile Money phone number.');
     const newReference = !order.payment_reference && !order.payment_intent_id;
     if (newReference && order.payment_started_at && Date.now() - order.payment_started_at.getTime() > 4 * 3600_000) {

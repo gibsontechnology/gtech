@@ -6,13 +6,15 @@ import { asyncHandler, HttpError } from '../lib/http-error.js';
 import { prisma } from '../lib/prisma.js';
 import { verifyStripeWebhook } from '../services/payments.js';
 import { markStripeOrderPaid, recordStripePaymentFailure } from '../services/order-lifecycle.js';
-import { failCouponClaim, redeemCouponForPayment } from '../services/course-coupons.js';
+import { confirmCoursePayment, failCouponClaim } from '../services/course-coupons.js';
 import { checkMomoStoreOrder, confirmPayPalStoreOrder, resumeOrderPayment } from '../services/store-payment-recovery.js';
 import { orderActivityLimiter } from '../middleware/security.js';
+import { confirmBundleCheckout } from '../services/course-bundles.js';
+import { handleLearningBillingEvent } from '../services/course-subscriptions.js';
 
 export const stripeWebhookRouter=Router(),paymentsRouter=Router();
 const uuid=z.string().uuid();
-stripeWebhookRouter.post('/api/v1/payments/stripe/webhook',raw({type:'application/json'}),asyncHandler(async(q,s)=>{const event=verifyStripeWebhook(q.body,q.get('stripe-signature')||''),pi=event.data.object;if(event.type==='payment_intent.succeeded'){const orderId=pi.metadata?.order_id,courseId=pi.metadata?.course_id;if(orderId)await markStripeOrderPaid(pi.id, pi);if(courseId&&pi.metadata?.type==='course_purchase'){const rows=await prisma.$queryRawUnsafe("UPDATE course_payments SET status='paid' WHERE payment_intent_id=$1 AND status<>'paid' RETURNING user_id,course_id",pi.id);if(rows.length){await redeemCouponForPayment(pi.id);await prisma.$executeRawUnsafe("INSERT INTO enrollments(id,user_id,course_id,status,progress_percent,enrolled_at) SELECT gen_random_uuid(),$1::uuid,$2::uuid,'active',0,NOW() WHERE NOT EXISTS(SELECT 1 FROM enrollments WHERE user_id=$1::uuid AND course_id=$2::uuid)",String(rows[0].user_id),String(rows[0].course_id));}}}else if(event.type==='payment_intent.payment_failed'){if(pi.metadata?.order_id)await recordStripePaymentFailure(pi.id);await failCouponClaim(pi.id);await prisma.$executeRawUnsafe("UPDATE course_payments SET status='failed' WHERE payment_intent_id=$1 AND status<>'paid'",pi.id);}s.json({received:true});}));
+stripeWebhookRouter.post('/api/v1/payments/stripe/webhook',raw({type:'application/json'}),asyncHandler(async(q,s)=>{const event=verifyStripeWebhook(q.body,q.get('stripe-signature')||''),pi=event.data.object;await handleLearningBillingEvent(event);if(['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(event.type))await confirmBundleCheckout(pi);if(event.type==='payment_intent.succeeded'){const orderId=pi.metadata?.order_id,courseId=pi.metadata?.course_id;if(orderId)await markStripeOrderPaid(pi.id, pi);if(courseId&&pi.metadata?.type==='course_purchase')await confirmCoursePayment(pi);}else if(event.type==='payment_intent.payment_failed'){if(pi.metadata?.order_id)await recordStripePaymentFailure(pi.id);await failCouponClaim(pi.id);await prisma.$executeRawUnsafe("UPDATE course_payments SET status='failed' WHERE payment_intent_id=$1 AND status<>'paid'",pi.id);}s.json({received:true});}));
 const paypalId = z.string().regex(/^[A-Z0-9]{1,36}$/);
 const phoneNumber = z.string().trim().regex(/^\+?[0-9][0-9\s()-]{6,28}$/).optional();
 for (const provider of ['stripe','paypal','momo']) {

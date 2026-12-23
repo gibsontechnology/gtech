@@ -1,17 +1,18 @@
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router';
-import { motion, AnimatePresence } from 'motion/react';
-import { Clock, BookOpen, BarChart2, CheckCircle, PlayCircle, FileText, Code2, ChevronDown, ChevronUp, Award, Lock, CreditCard, X, Star, Tag, KeyRound } from 'lucide-react';
+import { Link, useParams, useNavigate } from 'react-router';
+import { Clock, BookOpen, BarChart2, CheckCircle, PlayCircle, FileText, Code2, ChevronDown, ChevronUp, Award, Lock, CreditCard, Star, Tag, KeyRound } from 'lucide-react';
 import { loadStripe } from '@stripe/stripe-js';
 import { Elements, CardElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import { Button } from '../../components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../components/ui/dialog';
 import { Input } from '../../components/ui/input';
 import { GlassCard } from '../../components/glass-card';
 import { StarRating, RatingDistribution } from '../../components/star-rating';
 import { Textarea } from '../../components/ui/textarea';
 import { LearnerCohortRegistration } from '../../components/course/CohortRegistration';
+import { CourseLanguageSelect, flattenCourseSections, useCourseTranslation } from '../../components/course/CourseTranslations';
 import { downloadFile } from '../../components/store-downloads';
-import { useCourseStore, type Course, type Section } from '../../store/courseStore';
+import { useCourseStore, type Course } from '../../store/courseStore';
 import { useAuthStore } from '../../store/authStore';
 import { api } from '../../utils/api';
 import { cn } from '../../components/ui/utils';
@@ -27,14 +28,17 @@ const stripePromise = STRIPE_KEY ? loadStripe(STRIPE_KEY) : null;
 function OfflineNotes({ courseId }: { courseId: string }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  return <div className="my-3">
-    <Button className="w-full" variant="outline" disabled={pending} onClick={async () => {
+  async function download(media:boolean) {
       setPending(true);
       setError('');
-      try { downloadFile(await api.getBlob(`/courses/${courseId}/offline-notes`), `course-${courseId}-notes.txt`); }
+      try { downloadFile(await api.getBlob(`/courses/${courseId}/offline-${media?'media':'notes'}`),
+        `course-${courseId}-${media?'study-pack.zip':'notes.txt'}`); }
       catch (failure) { setError(failure instanceof Error ? failure.message : 'Unable to download lesson notes.'); }
       finally { setPending(false); }
-    }}>Download offline lesson notes</Button>
+  }
+  return <div className="my-3 space-y-2">
+    <Button className="w-full" variant="outline" disabled={pending} onClick={()=>void download(false)}>Download offline lesson notes</Button>
+    <Button className="w-full" variant="outline" disabled={pending} onClick={()=>void download(true)}>Download study pack with media</Button>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
   </div>;
 }
@@ -136,26 +140,14 @@ function CoursePaymentModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm px-4">
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 10 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 10 }}
-        className="w-full max-w-md"
-      >
-        <GlassCard className="p-8 relative">
-          <button type="button" aria-label="Close payment dialog"
-            className="absolute top-4 right-4 text-black/40 hover:text-black transition-colors"
-            onClick={onClose} disabled={loading}>
-            <X className="w-5 h-5" />
-          </button>
-
+    <Dialog open onOpenChange={open => { if (!open && !loading) onClose(); }}>
+      <DialogContent className="block max-h-[90vh] overflow-y-auto sm:max-w-md">
           <div className="text-center mb-6">
             <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-3">
               <CreditCard className="w-6 h-6 text-primary" />
             </div>
-            <h2 className="text-2xl mb-1">Purchase Course</h2>
-            <p className="text-black/60 text-sm">{course.title}</p>
+            <DialogTitle className="text-2xl mb-1">Purchase Course</DialogTitle>
+            <DialogDescription>{course.title}</DialogDescription>
           </div>
 
           <div className="flex justify-between items-center mb-4 py-3 border-y border-black/10">
@@ -205,7 +197,7 @@ function CoursePaymentModal({
             <span>256-bit TLS · Powered by Stripe</span>
           </div>}
 
-          {error && <p className="text-sm text-red-500 mb-4">{error}</p>}
+          {error && <p role="alert" className="text-sm text-destructive mb-4">{error}</p>}
 
           <Button className="w-full" size="lg" onClick={handlePay} disabled={loading || (finalPrice > 0 && !stripe)}>
             {loading ? (
@@ -217,14 +209,15 @@ function CoursePaymentModal({
               finalPrice === 0 ? 'Apply Coupon & Enroll' : `Pay $${finalPrice.toFixed(2)} & Enroll`
             )}
           </Button>
-        </GlassCard>
-      </motion.div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
 function CourseDetailInner() {
   const { courseId } = useParams<{ courseId: string }>();
+  const languages = useCourseTranslation(courseId);
+  const { translation } = languages;
   const navigate = useNavigate();
   const { isEnrolled, addEnrollment, getCourseProgress, getLessonProgress, hasCertificate, getEnrollment } = useCourseStore();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated());
@@ -289,7 +282,8 @@ function CourseDetailInner() {
   const enrolled = isAuthenticated && isEnrolled(course.id);
   const withdrawn = isAuthenticated && getEnrollment(course.id)?.status === 'dropped';
   const progress = isAuthenticated ? getCourseProgress(course.id) : 0;
-  const totalLessons = course.sections?.reduce((a, s) => a + s.lessons.length, 0) ?? 0;
+  const sections = flattenCourseSections(course.sections);
+  const totalLessons = sections.reduce((total, section) => total + section.lessons.length, 0);
 
   const toggleSection = (id: string) =>
     setExpandedSections((prev) => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -301,6 +295,7 @@ function CourseDetailInner() {
     try {
       await api.post(`/courses/${courseId}/access`, { access_code: accessCode.trim() });
       setAccessCodeVerified(true);
+      setShowAccessCodeInput(false);
       // Proceed to enroll (free private) or payment (paid private)
       if (course?.is_free) {
         handleEnrollFree(accessCode.trim());
@@ -350,7 +345,6 @@ function CourseDetailInner() {
 
   return (
     <div className="min-h-screen pt-24 pb-20">
-      <AnimatePresence>
         {showPaymentModal && course && (
           <CoursePaymentModal
             course={course}
@@ -358,52 +352,48 @@ function CourseDetailInner() {
             onClose={() => setShowPaymentModal(false)}
           />
         )}
-        {showAccessCodeInput && course && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm px-4">
-            <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} className="w-full max-w-sm">
-              <GlassCard className="p-8 relative">
-                <button type="button" className="absolute top-4 right-4 text-black/40 hover:text-black" onClick={() => setShowAccessCodeInput(false)}>
-                  <X className="w-5 h-5" />
-                </button>
+        <Dialog open={showAccessCodeInput && !showPaymentModal} onOpenChange={setShowAccessCodeInput}>
+          <DialogContent className="block sm:max-w-sm">
                 <div className="text-center mb-6">
                   <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-3">
                     <KeyRound className="w-6 h-6 text-primary" />
                   </div>
-                  <h2 className="text-xl mb-1">Private Course</h2>
-                  <p className="text-black/60 text-sm">Enter your access code to enroll</p>
+                  <DialogTitle className="text-xl mb-1">Private Course</DialogTitle>
+                  <DialogDescription>Enter your access code to enroll</DialogDescription>
                 </div>
                 <Input
+                  aria-label="Access code"
                   placeholder="Access code"
                   value={accessCode}
                   onChange={e => { setAccessCode(e.target.value); setAccessCodeError(''); }}
                   onKeyDown={e => e.key === 'Enter' && handleVerifyAccessCode()}
                   className="mb-3"
                 />
-                {accessCodeError && <p className="text-sm text-red-500 mb-3">{accessCodeError}</p>}
+                {accessCodeError && <p role="alert" className="text-sm text-destructive mb-3">{accessCodeError}</p>}
                 <Button className="w-full" onClick={handleVerifyAccessCode} disabled={!accessCode.trim() || verifyingCode}>
                   {verifyingCode ? 'Verifying…' : 'Continue'}
                 </Button>
-              </GlassCard>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+          </DialogContent>
+        </Dialog>
 
       <div className="relative h-72 overflow-hidden">
         {course.thumbnail_url && (
-          <img src={course.thumbnail_url} alt={course.title} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+          <img src={course.thumbnail_url} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent" />
         <div className="absolute bottom-0 left-0 right-0 px-4 sm:px-8 pb-8 max-w-6xl mx-auto">
           <span className="px-2 py-1 text-xs rounded bg-white/20 text-white capitalize mb-3 inline-block">{course.level}</span>
-          <h1 className="text-4xl text-white mb-2">{course.title}</h1>
-          <p className="text-white/70">{course.short_description}</p>
+          <h1 className="text-4xl text-white mb-2" lang={translation?.language} dir="auto">{translation?.title ?? course.title}</h1>
+          <p className="text-white/70" lang={translation?.short_description ? translation.language : undefined} dir="auto">
+            {translation?.short_description || course.short_description}
+          </p>
         </div>
       </div>
 
       <div className="max-w-6xl mx-auto px-4 sm:px-8 mt-8">
         <div className="flex flex-col lg:flex-row gap-8">
           <div className="flex-1">
+            {languages.rows.length > 0 && <div className="mb-4"><CourseLanguageSelect {...languages} /></div>}
             <div className="flex flex-wrap gap-6 text-sm text-black/50 mb-6">
               {course.estimated_hours && <span className="flex items-center gap-1"><Clock className="w-4 h-4" />{course.estimated_hours} hours</span>}
               <span className="flex items-center gap-1"><BookOpen className="w-4 h-4" />{totalLessons} lessons</span>
@@ -430,7 +420,9 @@ function CourseDetailInner() {
               </div>
             )}
 
-            <p className="text-black/70 mb-8 leading-relaxed">{course.description}</p>
+            <p className="text-black/70 mb-8 leading-relaxed whitespace-pre-line" lang={translation?.language} dir="auto">
+              {translation?.description ?? course.description}
+            </p>
 
             {course.tags && (
               <div className="flex flex-wrap gap-2 mb-8">
@@ -441,17 +433,21 @@ function CourseDetailInner() {
             )}
 
             <div className="space-y-3">
-              {course.sections?.map((section, si) => {
+              {sections.map((section, si) => {
                 const isOpen = expandedSections.has(section.id);
                 return (
                   <GlassCard key={section.id} className="overflow-hidden">
                     <button type="button" className="w-full flex items-center justify-between p-4 hover:bg-black/5 transition-colors"
+                      aria-expanded={isOpen} aria-controls={'course-section-' + section.id}
                       onClick={() => toggleSection(section.id)}>
                       <div className="flex items-center gap-3">
                         <span className="w-7 h-7 rounded-full border-2 border-primary text-primary text-sm flex items-center justify-center font-medium">
                           {si + 1}
                         </span>
-                        <span className="font-medium text-left">{section.title}</span>
+                        <span className="font-medium text-left" dir="auto"
+                          lang={translation?.section_titles[section.id] ? translation.language : undefined}>
+                          {translation?.section_titles[section.id] ?? section.title}
+                        </span>
                       </div>
                       <div className="flex items-center gap-3 text-sm text-black/40">
                         <span>{section.lessons.length} lessons</span>
@@ -459,34 +455,33 @@ function CourseDetailInner() {
                       </div>
                     </button>
 
-                    {isOpen && (
-                      <div className="border-t border-black/5">
+                      <div id={'course-section-' + section.id} hidden={!isOpen} className="border-t border-black/5">
                         {section.lessons.map((lesson, li) => {
                           const Icon = LESSON_ICONS[lesson.lesson_type as keyof typeof LESSON_ICONS] ?? FileText;
                           const lp = isAuthenticated ? getLessonProgress(course.id, lesson.id) : undefined;
                           const accessible = enrolled || lesson.is_preview;
+                          const rowClass = cn('flex items-center gap-3 px-4 py-3 text-sm border-b border-black/5 last:border-0',
+                            accessible ? 'hover:bg-black/5 focus-visible:outline focus-visible:outline-offset-[-2px]' : 'opacity-50');
+                          const rowContent = <>
+                            {lp?.is_completed ? <><CheckCircle aria-hidden="true" className="w-4 h-4 text-green-500 flex-shrink-0" />
+                              <span className="sr-only">Completed</span></>
+                              : accessible ? <Icon aria-hidden="true" className="w-4 h-4 text-black/40 flex-shrink-0" />
+                                : <><Lock aria-hidden="true" className="w-4 h-4 text-black/30 flex-shrink-0" />
+                                  <span className="sr-only">Locked</span></>}
+                            <span className="flex-1">{si + 1}.{li + 1} {lesson.title}</span>
+                            <span className="flex items-center gap-2 text-black/60">
+                              {lesson.is_preview && <span className="text-xs text-primary">Preview</span>}
+                              {lesson.duration_seconds ? <span>{formatDuration(lesson.duration_seconds)}</span> : null}
+                              <span className="capitalize text-xs">{lesson.lesson_type}</span>
+                            </span>
+                          </>;
                           return (
-                            <div key={lesson.id}
-                              className={cn('flex items-center gap-3 px-4 py-3 text-sm border-b border-black/5 last:border-0',
-                                accessible ? 'cursor-pointer hover:bg-black/5' : 'opacity-50 cursor-default')}
-                              onClick={() => accessible && navigate(`/courses/${course.id}/learn/${lesson.id}`)}>
-                              {lp?.is_completed
-                                ? <CheckCircle className="w-4 h-4 text-green-500 flex-shrink-0" />
-                                : accessible
-                                  ? <Icon className="w-4 h-4 text-black/40 flex-shrink-0" />
-                                  : <Lock className="w-4 h-4 text-black/30 flex-shrink-0" />
-                              }
-                              <span className="flex-1">{si + 1}.{li + 1} {lesson.title}</span>
-                              <div className="flex items-center gap-2 text-black/30">
-                                {lesson.is_preview && <span className="text-xs text-primary">Preview</span>}
-                                {lesson.duration_seconds ? <span>{formatDuration(lesson.duration_seconds)}</span> : null}
-                                <span className="capitalize text-xs">{lesson.lesson_type}</span>
-                              </div>
-                            </div>
+                            accessible
+                              ? <Link key={lesson.id} className={rowClass} to={`/courses/${course.id}/learn/${lesson.id}`}>{rowContent}</Link>
+                              : <div key={lesson.id} className={rowClass}>{rowContent}</div>
                           );
                         })}
                       </div>
-                    )}
                   </GlassCard>
                 );
               })}

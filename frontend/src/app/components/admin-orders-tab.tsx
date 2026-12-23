@@ -11,7 +11,7 @@ import { useAuthStore } from '../store/authStore';
 
 type OrderStatus='pending'|'payment_pending'|'paid'|'processing'|'shipped'|'delivered'|'completed'|'cancelled'|'refunded';
 type OrderItem={id:string;product_name:string;quantity:number;unit_price:string;total_price:string;variant_title?:string;sku?:string};
-type Order={id:string;status:OrderStatus;payment_status:string;payment_provider:string|null;payment_currency?:string;billing_name:string|null;billing_email:string|null;phone_number:string|null;shipping_address:Record<string,string>|null;tracking_number:string|null;shipping_carrier:string|null;total:string;created_at:string;updated_at?:string;items:OrderItem[];shipping_method?:{service:string}|null;shipping_amount?:string};
+type Order={id:string;status:OrderStatus;payment_status:string;payment_provider:string|null;payment_currency?:string;payment_under_review?:boolean;billing_name:string|null;billing_email:string|null;phone_number:string|null;shipping_address:Record<string,string>|null;tracking_number:string|null;shipping_carrier:string|null;total:string;created_at:string;updated_at?:string;items:OrderItem[];shipping_method?:{service:string}|null;shipping_amount?:string};
 type Operations = { days: number; metrics: Array<{
   currency: string; checkouts: number; paid: number; cancelled: number; failed_payment: number;
   average_order_value: string; net: string; paying_customers: number; net_per_buyer: string;
@@ -175,7 +175,8 @@ export function AdminOrdersTab(){
     {reconcileMessage && <p role="status" className="mb-4 text-sm">{reconcileMessage}</p>}
     {!loading&&visible.length===0&&<GlassCard className="p-10 text-center text-black/50">No orders match this view.</GlassCard>}
     <div className="space-y-4">{visible.map((order)=>{
-      const options=nextStatuses[order.status]||[],draft=drafts[order.id]||{status:'',tracking_number:order.tracking_number||'',shipping_carrier:order.shipping_carrier||''};
+      const options=(nextStatuses[order.status]||[]).filter(status=>!order.payment_under_review||status==='cancelled');
+      const draft=drafts[order.id]||{status:'',tracking_number:order.tracking_number||'',shipping_carrier:order.shipping_carrier||''};
       return <GlassCard key={order.id} className="p-5">
         <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-5">
           <div className="min-w-0 flex-1">
@@ -194,8 +195,31 @@ export function AdminOrdersTab(){
             {timelineId === order.id && <div className="mt-3">
               <OrderTimeline path={`/admin/orders/${order.id}/timeline`} version={order.updated_at} />
               <OrderPaymentIndicators key={order.id} orderId={order.id} />
+              {order.payment_under_review && <div className="my-2 space-y-1 text-sm">
+                <p>Payment or fulfillment is on hold for review.</p>
+                {canRefund && <Button variant="outline" size="sm" disabled={saving===order.id} onClick={async()=>{
+                  setSaving(order.id);setReconcileMessage('');
+                  try{
+                    await api.post(`/admin/orders/${order.id}/payment/approve`,{});
+                    setReconcileMessage('Payment review approved.');
+                    setRevision(current=>current+1);
+                  } catch(failure) {
+                    setReconcileMessage(failure instanceof Error?failure.message:'Unable to approve payment review.');
+                  } finally {setSaving(null);}
+                }}>Approve review</Button>}
+              </div>}
               {canRefund && order.status === 'payment_pending' && order.payment_provider && <Button className="mt-3"
                 size="sm" variant="outline" disabled={saving === order.id} onClick={() => void reconcile(order.id)}>Verify provider payment</Button>}
+              {order.payment_status==='completed' && ['delivered','completed'].includes(order.status) && <Button type="button"
+                className="mt-3" size="sm" variant="outline" disabled={saving===order.id} onClick={async()=>{
+                  setSaving(order.id);setReconcileMessage('');
+                  try {
+                    await api.post(`/ecommerce/admin/orders/${order.id}/referral-reward`,{});
+                    setReconcileMessage('Referral reward issued.');
+                  } catch(failure) {
+                    setReconcileMessage(failure instanceof Error?failure.message:'Unable to issue the referral reward.');
+                  } finally {setSaving(null);}
+                }}>Issue eligible referral reward</Button>}
               <div className="mt-3"><OrderReturns orderId={order.id} items={order.items} staff canRefund={canRefund} /></div>
             </div>}
           </div>

@@ -86,6 +86,8 @@ import type { RubricCriterion } from '../components/course/AssignmentAttachments
 import { AdminOrdersTab } from '../components/admin-orders-tab';
 import { ProductVariantsAdmin, ShippingRatesAdmin } from '../components/store-configuration';
 import { StorePromotionsAdmin } from '../components/store-promotions-admin';
+import { StoreGiftCards } from '../components/store-gift-cards';
+import { CourseBundlesAdmin } from '../components/course/CourseBundles';
 
 type Tab = 'dashboard' | 'projects' | 'products' | 'orders' | 'courses' | 'skills' | 'gallery' | 'partners' | 'businesses' | 'support' | 'testimonials' | 'blog' | 'forms' | 'roles' | 'ai_docs' | 'team' | 'users';
 
@@ -2777,6 +2779,7 @@ export function Admin() {
       <AdminOrdersTab />
       <ShippingRatesAdmin />
       <StorePromotionsAdmin products={products} />
+      <StoreGiftCards />
     </main>;
   }
 
@@ -3467,6 +3470,7 @@ export function Admin() {
 
             {activeTab === 'products' && <ProductVariantsAdmin products={products} />}
             {activeTab === 'products' && <StorePromotionsAdmin products={products} />}
+            {activeTab === 'products' && <StoreGiftCards />}
             {activeTab === 'orders' && <><AdminOrdersTab /><ShippingRatesAdmin /></>}
 
             {activeTab === 'skills' && (
@@ -4587,6 +4591,7 @@ export function Admin() {
                   <h1 className="text-4xl">Courses</h1>
                   <Button onClick={handleCreateCourse}><Plus className="w-4 h-4 mr-2" />New Course</Button>
                 </div>
+                <CourseBundlesAdmin courses={courses} />
 
                 <GlassCard className="overflow-hidden mb-6">
                   <Table>

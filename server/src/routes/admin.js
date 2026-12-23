@@ -14,6 +14,7 @@ import { limit10, orderActivityLimiter } from '../middleware/security.js';
 import { listOrdersForStaff, orderPaymentIndicators, storeOperations } from '../services/store-operations.js';
 import { reconcileStorePayment } from '../services/store-payment-recovery.js';
 import { providerHealth } from '../services/store-provider-health.js';
+import { approveStorePaymentReview } from '../services/store-payment-controls.js';
 
 export const adminRouter=Router();
 const uuid=z.string().uuid().transform((id) => id.toLowerCase());
@@ -52,6 +53,9 @@ adminRouter.get('/orders/:id/payment/indicators', ...ecommerceStaff, limit10, as
   if (!indicators) throw new HttpError(404, 'Order not found');
   s.set('Cache-Control','private, no-store').json(indicators);
 }));
+adminRouter.post('/orders/:id/payment/approve',...requireAdmin,limit10,asyncHandler(async(q,s)=>{
+  s.json(await approveStorePaymentReview(uuid.parse(q.params.id),String(q.user.id)));
+}));
 adminRouter.get('/orders/:id/timeline', ...ecommerceStaff, limit10, asyncHandler(async (q, s) => {
   s.set('Cache-Control', 'private, no-store').json(await getOrderTimeline(uuid.parse(q.params.id)));
 }));
@@ -74,7 +78,8 @@ const refundRequest = z.object({
   reason: z.string().trim().min(3).max(500),
   return_id: uuid.optional(),
   manual_reference: providerReference.optional(),
-  currency: z.enum(['USD', 'EUR']).optional(),
+  currency: z.enum(['USD', 'EUR','LRD']).optional(),
+  gift_card: z.boolean().optional(),
 });
 adminRouter.get('/orders/:id/returns', ...ecommerceStaff, orderActivityLimiter, asyncHandler(async (q, s) => {
   s.set('Cache-Control', 'private, no-store').json(await afterSales(uuid.parse(q.params.id)));

@@ -19,7 +19,7 @@ export async function storeOperations(days) {
        WHERE created_at >= NOW()-make_interval(days=>$1::int)
      ), refunds AS (
        SELECT r.order_id,sum(r.amount) amount FROM order_refunds r JOIN orders_in_period o ON o.id=r.order_id
-       WHERE r.status='succeeded' GROUP BY r.order_id
+       WHERE r.status='succeeded' AND r.provider<>'gift_card' GROUP BY r.order_id
      ), customers AS (
        SELECT o.currency,o.user_id,COUNT(*) orders,SUM(o.total-COALESCE(r.amount,0)) net
        FROM orders_in_period o LEFT JOIN refunds r ON r.order_id=o.id
@@ -50,7 +50,8 @@ export async function storeOperations(days) {
        SELECT id,user_id,total,COALESCE(payment_currency,$1) currency FROM orders
        WHERE user_id IS NOT NULL AND payment_status IN ('completed','refunded')
      ), refunds AS (
-       SELECT p.id,SUM(r.amount) total FROM paid p JOIN order_refunds r ON r.order_id=p.id AND r.status='succeeded' GROUP BY p.id
+       SELECT p.id,SUM(r.amount) total FROM paid p JOIN order_refunds r ON r.order_id=p.id
+       WHERE r.status='succeeded' AND r.provider<>'gift_card' GROUP BY p.id
      ), customers AS (
        SELECT p.currency,p.user_id,COUNT(*) paid_orders,SUM(p.total-COALESCE(r.total,0)) net
        FROM paid p LEFT JOIN refunds r ON r.id=p.id GROUP BY p.currency,p.user_id
