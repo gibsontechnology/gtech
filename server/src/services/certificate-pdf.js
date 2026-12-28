@@ -26,8 +26,8 @@ export async function renderCertificatePdf(record, options={}) {
   const dark = rgb(0.13,0.10,0.10);
   const red = rgb(0.48,0.08,0.14);
   const number = record.certificate_number;
-  pdf.setTitle('G-Tech Course Certificate ' + number);
-  pdf.setAuthor('G-Tech');
+  pdf.setTitle('NeuroGibs Lab Course Certificate ' + number);
+  pdf.setAuthor('NeuroGibs Lab');
   page.drawRectangle({x:24,y:24,width:794,height:547,borderColor:red,borderWidth:2});
   function center(text,y,size,font=normal,color=dark) {
     const value=safeText(text).slice(0,220);
@@ -35,7 +35,7 @@ export async function renderCertificatePdf(record, options={}) {
     const scaled=width>710 ? size*710/width : size;
     page.drawText(value,{x:(842-font.widthOfTextAtSize(value,scaled))/2,y,size:scaled,font,color});
   }
-  center('G-TECH',488,19,bold,red);
+  center('NEUROGIBS LAB',488,19,bold,red);
   center('Certificate of Completion',421,38,bold);
   center(record.recipient_name || 'Course Graduate',336,32,bold);
   center('Completed the course',290,15);
@@ -45,7 +45,7 @@ export async function renderCertificatePdf(record, options={}) {
   page.drawImage(qr,{x:370,y:62,width:102,height:102});
   center(bundle ? 'Scan to verify this digitally signed certificate' : 'Scan to verify this certificate',42,11);
   if (bundle) pdflibAddPlaceholder({
-    pdfDoc:pdf,pdfPage:page,reason:'G-Tech course completion',name:'G-Tech',location:'Liberia',
+    pdfDoc:pdf,pdfPage:page,reason:'NeuroGibs Lab course completion',name:'NeuroGibs Lab',location:'Liberia',
     contactInfo:config.FRONTEND_URL,signatureLength:16384,
   });
   const bytes = Buffer.from(await pdf.save({useObjectStreams:false}));

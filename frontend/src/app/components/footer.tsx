@@ -47,21 +47,20 @@ export function Footer() {
         <div className="grid grid-cols-2 md:grid-cols-[1.4fr_1fr_1fr_1fr] gap-10">
           {/* Brand */}
           <div className="col-span-2 md:col-span-1 space-y-4">
-            <Link to="/" className="inline-flex items-center gap-2.5" aria-label="G-Tech home">
-              <img src="/gtech_mark.svg" alt="" className="h-10 w-10" />
-              <span className="font-heading text-xl font-bold tracking-tight text-black">G-Tech</span>
+            <Link to="/" className="inline-flex items-center gap-2.5" aria-label="NeuroGibs Lab home">
+              <span className="font-heading text-xl font-bold tracking-tight text-black whitespace-nowrap">NeuroGibs<span className="text-primary"> Lab</span></span>
             </Link>
             <p className="text-[15px] text-text-secondary leading-relaxed max-w-sm">
-              <span className="whitespace-nowrap">G-Tech</span> connects STEM education, applied research, and technology entrepreneurship to develop skills and practical solutions for Liberia, Africa, and beyond.
+              <span className="whitespace-nowrap">NeuroGibs Lab</span> connects STEM education, applied research, and technology entrepreneurship to develop skills and practical solutions for Liberia, Africa, and beyond.
             </p>
             <div className="flex -ml-3">
-              <a href="https://linkedin.com/company/gibson-technologies" target="_blank" rel="noopener noreferrer" className={socialClass} aria-label="G-Tech on LinkedIn">
+              <a href="https://linkedin.com/company/gibson-technologies" target="_blank" rel="noopener noreferrer" className={socialClass} aria-label="NeuroGibs Lab on LinkedIn">
                 <Linkedin className="w-5 h-5" aria-hidden />
               </a>
-              <a href="https://x.com/gibsontechs" target="_blank" rel="noopener noreferrer" className={socialClass} aria-label="G-Tech on X">
+              <a href="https://x.com/gibsontechs" target="_blank" rel="noopener noreferrer" className={socialClass} aria-label="NeuroGibs Lab on X">
                 <XIcon className="w-[18px] h-[18px]" />
               </a>
-              <Link to="/contact" className={socialClass} aria-label="Contact G-Tech">
+              <Link to="/contact" className={socialClass} aria-label="Contact NeuroGibs Lab">
                 <Mail className="w-5 h-5" aria-hidden />
               </Link>
             </div>
@@ -81,7 +80,7 @@ export function Footer() {
 
         {/* Extra bottom padding keeps the floating chat button off the copyright line */}
         <div className="mt-12 py-8 pb-24 sm:pb-8 sm:pr-20 border-t border-surface-border text-sm text-text-secondary">
-          <p>&copy; {new Date().getFullYear()} Gibson Technologies (<span className="whitespace-nowrap">G-Tech</span>). All rights reserved.</p>
+          <p>&copy; {new Date().getFullYear()} NeuroGibs Lab. All rights reserved.</p>
         </div>
       </div>
     </footer>

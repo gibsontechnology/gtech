@@ -30,7 +30,7 @@ describe('portable course documents',()=>{
     const crt=forge.pki.createCertificate();
     crt.publicKey=keys.publicKey;crt.serialNumber='01';
     crt.validity.notBefore=new Date('2026-01-01');crt.validity.notAfter=new Date('2030-01-01');
-    crt.setSubject([{name:'commonName',value:'G-Tech synthetic test'}]);
+    crt.setSubject([{name:'commonName',value:'NeuroGibs Lab synthetic test'}]);
     crt.setIssuer(crt.subject.attributes);
     crt.sign(keys.privateKey,forge.md.sha256.create());
     const bundle=forge.pkcs12.toPkcs12Asn1(keys.privateKey,[crt],'test',{algorithm:'3des'});

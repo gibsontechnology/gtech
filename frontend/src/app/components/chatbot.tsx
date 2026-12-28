@@ -104,9 +104,9 @@ export function Chatbot() {
       {/* Floating button */}
       <button
         type="button"
-        aria-label={open ? 'Close G-Tech assistant' : 'Ask G-Tech'}
+        aria-label={open ? 'Close NeuroGibs Lab assistant' : 'Ask NeuroGibs Lab'}
         aria-expanded={open}
-        title={open ? 'Close assistant' : 'Ask G-Tech'}
+        title={open ? 'Close assistant' : 'Ask NeuroGibs Lab'}
         onClick={() => setOpen((v) => !v)}
         className={cn(
           'fixed bottom-6 right-6 z-50 h-14 rounded-full shadow-lg flex items-center justify-center gap-2 transition-all duration-200',
@@ -114,7 +114,7 @@ export function Chatbot() {
         )}
       >
         {open ? <X className="w-6 h-6" aria-hidden /> : <MessageCircle className="w-6 h-6" aria-hidden />}
-        {!open && <span className="hidden sm:inline font-medium whitespace-nowrap">Ask G-Tech</span>}
+        {!open && <span className="hidden sm:inline font-medium whitespace-nowrap">Ask NeuroGibs Lab</span>}
       </button>
 
       {/* Chat panel */}
@@ -127,8 +127,8 @@ export function Chatbot() {
               <MessageCircle className="w-4 h-4" />
             </div>
             <div className="flex-1 min-w-0">
-              <p className="font-semibold text-sm leading-tight">G-Tech Assistant</p>
-              <p className="text-xs text-white/70">Ask me anything about G-Tech</p>
+              <p className="font-semibold text-sm leading-tight">NeuroGibs Lab Assistant</p>
+              <p className="text-xs text-white/70">Ask me anything about NeuroGibs Lab</p>
             </div>
             <button type="button" onClick={clearSession} className="text-white/60 hover:text-white text-xs px-2 py-0.5 rounded hover:bg-white/10 transition-colors">
               New chat
@@ -141,7 +141,7 @@ export function Chatbot() {
               <div className="text-center py-8">
                 <MessageCircle className="w-10 h-10 text-primary/20 mx-auto mb-3" />
                 <p className="text-sm text-black/50 font-medium">How can I help you today?</p>
-                <p className="text-xs text-black/35 mt-1">Ask about courses, programs, research, or anything about G-Tech.</p>
+                <p className="text-xs text-black/35 mt-1">Ask about courses, programs, research, or anything about NeuroGibs Lab.</p>
               </div>
             )}
             {messages.map((msg) => (

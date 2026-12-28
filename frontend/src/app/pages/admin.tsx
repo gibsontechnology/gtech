@@ -2428,7 +2428,7 @@ export function Admin() {
   const [blogPosts, setBlogPosts] = useState<BlogPost[]>([]);
   const [editingPost, setEditingPost] = useState<BlogPost | null>(null);
   const [showPostEditor, setShowPostEditor] = useState(false);
-  const [postForm, setPostForm] = useState({ title: '', slug: '', excerpt: '', cover_image_url: '', author_name: 'G-Tech Team', category: '', tags: '', is_published: false, content: '' });
+  const [postForm, setPostForm] = useState({ title: '', slug: '', excerpt: '', cover_image_url: '', author_name: 'NeuroGibs Lab Team', category: '', tags: '', is_published: false, content: '' });
   const [postSaving, setPostSaving] = useState(false);
 
   // Forms state
@@ -4059,7 +4059,7 @@ export function Admin() {
                   <>
                     <div className="flex items-center justify-between mb-6">
                       <h1 className="text-4xl">Blog &amp; News</h1>
-                      <Button onClick={() => { setPostForm({ title: '', slug: '', excerpt: '', cover_image_url: '', author_name: 'G-Tech Team', category: '', tags: '', is_published: false, content: '' }); setEditingPost(null); setShowPostEditor(true); }}>
+                      <Button onClick={() => { setPostForm({ title: '', slug: '', excerpt: '', cover_image_url: '', author_name: 'NeuroGibs Lab Team', category: '', tags: '', is_published: false, content: '' }); setEditingPost(null); setShowPostEditor(true); }}>
                         <Plus className="w-4 h-4 mr-2" />New Post
                       </Button>
                     </div>
@@ -5407,7 +5407,7 @@ function AiDocsTab() {
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
             <Label>Document Title</Label>
-            <Input className="mt-1" value={form.title} onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))} placeholder="e.g. G-Tech FAQ 2026" />
+            <Input className="mt-1" value={form.title} onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))} placeholder="e.g. NeuroGibs Lab FAQ 2026" />
           </div>
           <div>
             <Label>Scope</Label>

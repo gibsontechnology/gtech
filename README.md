@@ -1,4 +1,4 @@
-# Gibson Technologies — Full-Stack Portfolio Platform
+# NeuroGibs Lab — Full-Stack Portfolio Platform
 
 A production-ready, full-stack platform combining a personal portfolio, e-commerce store, learning management system (LMS), and support ticketing system. Built with FastAPI, React 18, PostgreSQL, and Docker.
 
@@ -24,7 +24,7 @@ A production-ready, full-stack platform combining a personal portfolio, e-commer
 
 ## Overview
 
-Gibson Technologies is a multi-feature platform that serves as a professional portfolio, digital storefront, learning platform, and support desk — all in one system. The backend exposes a versioned REST API consumed by a React single-page application served through Nginx.
+NeuroGibs Lab is a multi-feature platform that serves as a professional portfolio, digital storefront, learning platform, and support desk — all in one system. The backend exposes a versioned REST API consumed by a React single-page application served through Nginx.
 
 ---
 
@@ -473,4 +473,4 @@ See **[DEPLOY.md](DEPLOY.md)** for the complete GCP VM deployment guide covering
 
 ## License
 
-Private repository — all rights reserved. © 2026 John Dalton Gibson / Gibson Technologies.
+Private repository — all rights reserved. © 2026 John Dalton Gibson / NeuroGibs Lab.

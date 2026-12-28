@@ -14,8 +14,8 @@ type PartnerItem = { id: string; name: string; logo_url: string; website_url: st
 type BusinessItem = { id: string; name: string; logo_url: string; website_url: string };
 type TestimonialItem = { id: string; author_name: string; author_title: string | null; content: string; rating: number };
 
-// Keeps "G-Tech" from splitting across lines at the hyphen.
-const Brand = () => <span className="whitespace-nowrap">G-Tech</span>;
+// Keeps "NeuroGibs Lab" together on one line.
+const Brand = () => <span className="whitespace-nowrap">NeuroGibs Lab</span>;
 
 const eyebrow = 'text-sm font-semibold uppercase tracking-[0.18em] text-primary';
 
@@ -125,7 +125,7 @@ function HeroCarousel() {
     <div
       role="region"
       aria-roledescription="carousel"
-      aria-label="G-Tech focus areas"
+      aria-label="NeuroGibs Lab focus areas"
       tabIndex={0}
       onKeyDown={onKeyDown}
       onMouseEnter={() => setInteracting(true)}
@@ -194,7 +194,7 @@ function HealthInitiative() {
         <div className="grid lg:grid-cols-[1.1fr_0.9fr] gap-10 p-8 sm:p-12 lg:p-14">
           <div>
             <div className="flex flex-wrap items-center gap-3 mb-5">
-              <p className="text-xs sm:text-sm font-semibold uppercase tracking-[0.18em] text-gold">Introducing <span className="whitespace-nowrap">G-Tech</span> Health</p>
+              <p className="text-xs sm:text-sm font-semibold uppercase tracking-[0.18em] text-gold">Introducing NeuroGibs Health</p>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-gold/50 bg-gold/15 px-3 py-1 text-xs font-semibold text-white">
                 <span className="h-1.5 w-1.5 rounded-full bg-gold" aria-hidden />
                 In Development
@@ -202,7 +202,7 @@ function HealthInitiative() {
             </div>
             <h2 id="gtech-health-heading" className="text-3xl sm:text-4xl leading-tight text-white mb-6">Developing technology for better healthcare operations.</h2>
             <div className="space-y-4 text-lg text-white/90 leading-relaxed mb-8">
-              <p><span className="whitespace-nowrap">G-Tech</span> Health is our developing healthcare division, beginning with software designed around the everyday needs of healthcare providers in Liberia.</p>
+              <p>NeuroGibs Health is our developing healthcare division, beginning with software designed around the everyday needs of healthcare providers in Liberia.</p>
               <p>Our initial focus is understanding clinic and laboratory workflows and identifying where better software can make a measurable difference. Our roadmap also includes exploring insurance administration through licensed partners and establishing a computational medical AI research program.</p>
               <p>We welcome conversations with healthcare providers, insurance organizations, and researchers interested in helping shape this work.</p>
             </div>
@@ -353,7 +353,7 @@ export function Landing() {
           </div>
         </section>
 
-        {/* Why G-Tech */}
+        {/* Why NeuroGibs Lab */}
         <section className="py-20 px-4 sm:px-6 lg:px-8">
           <div className="max-w-7xl mx-auto grid lg:grid-cols-2 gap-8 items-stretch">
             <GlassCard className="p-8 sm:p-10 flex flex-col justify-center">

@@ -26,7 +26,7 @@ export function signCredential(claims,privateKey,kid=url('/api/v1/courses/creden
 }
 export const badgeSigningAvailable=()=>Boolean(config.BADGE_RSA_PRIVATE_KEY_BASE64);
 export function badgePublicKey(){return {...createPublicKey(key()).export({format:'jwk'}),alg:'RS256',use:'sig'};}
-export function badgeIssuer(){return {id:issuer(),type:['Profile'],name:'G-Tech',url:config.FRONTEND_URL};}
+export function badgeIssuer(){return {id:issuer(),type:['Profile'],name:'NeuroGibs Lab',url:config.FRONTEND_URL};}
 
 export async function downloadBadge(number,userId) {
   const [row]=await prisma.$queryRawUnsafe(

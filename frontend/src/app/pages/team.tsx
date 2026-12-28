@@ -111,7 +111,7 @@ export function Team() {
           <p className="text-sm text-primary uppercase tracking-widest mb-3">Our People</p>
           <h1 className="text-5xl font-bold mb-4">Meet the Team</h1>
           <p className="text-black/50 max-w-xl mx-auto">
-            The talented individuals driving G-Tech's mission forward.
+            The talented individuals driving NeuroGibs Lab's mission forward.
           </p>
         </motion.div>
 

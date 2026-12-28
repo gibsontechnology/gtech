@@ -1,6 +1,6 @@
 # Migration Guide — Moving to a New Linux VM
 
-This guide covers moving the entire Gibson Technologies platform — database, application, uploaded media, and configuration — from one Linux VM to another (e.g. resizing, changing cloud providers, or replacing a compromised host).
+This guide covers moving the entire NeuroGibs Lab platform — database, application, uploaded media, and configuration — from one Linux VM to another (e.g. resizing, changing cloud providers, or replacing a compromised host).
 
 For a **fresh install** (no existing data to carry over), use [DEPLOY.md](DEPLOY.md) instead. This guide assumes you already have a running instance with real data and are moving it somewhere else.
 

@@ -51,10 +51,10 @@ export function Blog() {
       <div className="max-w-7xl mx-auto">
         {/* Header */}
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
-          <p className="text-sm uppercase tracking-[0.22em] text-primary mb-3">G-Tech</p>
+          <p className="text-sm uppercase tracking-[0.22em] text-primary mb-3">NeuroGibs Lab</p>
           <h1 className="text-5xl sm:text-6xl mb-4">News &amp; Insights</h1>
           <p className="text-xl text-black/60 mb-10 max-w-2xl">
-            Research updates, announcements, and stories from across the G-Tech ecosystem.
+            Research updates, announcements, and stories from across the NeuroGibs Lab ecosystem.
           </p>
 
           {/* Category filter */}

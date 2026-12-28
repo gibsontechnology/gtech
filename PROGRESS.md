@@ -1,4 +1,4 @@
-# G-Tech platform implementation progress
+# NeuroGibs Lab platform implementation progress
 
 Last verified: 2026-12-16
 

@@ -103,7 +103,7 @@ export function Projects() {
             <p className="text-sm uppercase tracking-[0.22em] text-primary">Organization</p>
           </div>
           <h1 className="text-5xl mb-4">Our Projects</h1>
-          <p className="text-xl text-black/60 max-w-2xl mx-auto">Ventures and initiatives built by the G-Tech team, across our people and disciplines.</p>
+          <p className="text-xl text-black/60 max-w-2xl mx-auto">Ventures and initiatives built by the NeuroGibs Lab team, across our people and disciplines.</p>
         </motion.div>
 
         {loading ? (

@@ -44,9 +44,9 @@ export async function sendCartReminder({ userId, activity }) {
   );
   if (!buyer) return;
   const url = new URL('/store/cart', config.FRONTEND_URL).toString();
-  const sent = await sendEmail(buyer.email, 'Your G-Tech cart is saved',
-    `<p>You still have items in your G-Tech cart.</p><p><a href="${escapeHtml(url)}">View cart or change reminders</a></p>`,
-    `You still have items in your G-Tech cart. View cart or change reminders: ${url}`);
+  const sent = await sendEmail(buyer.email, 'Your NeuroGibs Lab cart is saved',
+    `<p>You still have items in your NeuroGibs Lab cart.</p><p><a href="${escapeHtml(url)}">View cart or change reminders</a></p>`,
+    `You still have items in your NeuroGibs Lab cart. View cart or change reminders: ${url}`);
   if (!sent) throw new Error('Cart reminder email is unavailable.');
   await prisma.$executeRawUnsafe('UPDATE store_cart_reminders SET sent_for=$2::timestamptz WHERE user_id=$1::uuid', userId, activity);
 }

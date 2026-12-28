@@ -62,7 +62,7 @@ export function CertificatePage() {
 
   if (!cert.valid) return <div className="mx-auto max-w-xl px-4 py-24 text-center">
     <h1 className="text-3xl font-semibold">Certificate revoked</h1>
-    <p className="mt-3">G-Tech has revoked certificate {cert.certificate_number}.</p>
+    <p className="mt-3">NeuroGibs Lab has revoked certificate {cert.certificate_number}.</p>
     <Button className="mt-6" onClick={() => navigate('/courses')}>Browse courses</Button>
   </div>;
 

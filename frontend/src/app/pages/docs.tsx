@@ -291,7 +291,7 @@ export function Docs() {
           {/* Header */}
           <div className="mb-8">
             <h1 className="text-3xl font-bold mb-2">Help & Documentation</h1>
-            <p className="text-black/50">Everything you need to use Gibson Technologies.</p>
+            <p className="text-black/50">Everything you need to use NeuroGibs Lab.</p>
           </div>
 
           {/* Search */}

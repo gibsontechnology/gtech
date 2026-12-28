@@ -85,7 +85,7 @@ export function recordLessonProgress({ courseId, lessonId, user, progress }) {
 }
 
 async function completeEnrollment(tx, { enrollmentId, courseId, user, userId }) {
-  const number = `GTECH-${new Date().getFullYear()}-${randomUUID().slice(0, 8).toUpperCase()}`;
+  const number = `NGL-${new Date().getFullYear()}-${randomUUID().slice(0, 8).toUpperCase()}`;
   await tx.$executeRawUnsafe(
     "UPDATE enrollments SET status='completed',completed_at=NOW() WHERE id=$1::uuid", enrollmentId,
   );

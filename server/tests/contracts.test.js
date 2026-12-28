@@ -27,7 +27,7 @@ describe('ported API contracts',()=>{
  });
  it('lists organizational projects and resolves a project by its own ID', async () => {
    const id = '11111111-1111-4111-8111-111111111111';
-   const project = { id, title: 'G-Tech project', is_organizational: true };
+   const project = { id, title: 'NeuroGibs Lab project', is_organizational: true };
    db.$queryRawUnsafe.mockResolvedValueOnce([project]).mockResolvedValueOnce([project]).mockResolvedValueOnce([]);
    const app = makeApp();
    await request(app).get('/api/v1/team/projects/organizational').expect(200, [project]);

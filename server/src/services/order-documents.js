@@ -26,11 +26,11 @@ export async function renderOrderDocument(userId, id) {
     ${item.variant_title ? '<br>' + escape(item.variant_title) : ''} ${escape(item.sku)}</td>
     <td>${escape(item.quantity)}</td><td>${amount(item.unit_price)}</td>
     <td>${amount(item.discount_amount)}</td><td>${amount(item.total_price)}</td></tr>`).join('');
-  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${title} | G-Tech</title>
+  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${title} | NeuroGibs Lab</title>
     <style>body{font:16px/1.5 system-ui,sans-serif;max-width:52rem;margin:3rem auto;padding:0 1.5rem}
     table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.5rem;border-bottom:1px solid #aaa}
     @media print{body{margin:0;padding:0}}</style><body>
-    <header><p>G-Tech</p><h1>${title}</h1></header>
+    <header><p>NeuroGibs Lab</p><h1>${title}</h1></header>
     <dl><dt>Order number</dt><dd>${escape(id)}</dd><dt>Order date (UTC)</dt><dd>${date(order.created_at)}</dd>
     ${order.paid_at ? `<dt>Payment date (UTC)</dt><dd>${date(order.paid_at)}</dd>` : ''}
     <dt>Payment status</dt><dd>${escape(order.payment_status)}</dd>

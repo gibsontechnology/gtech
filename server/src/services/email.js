@@ -74,18 +74,18 @@ function layout({ preheader, heading, body, reason }) {
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
       <tr><td style="background:${BRAND_DARK};background-image:linear-gradient(135deg,${BRAND_DARK},${BRAND});border-radius:16px 16px 0 0;padding:24px 32px;">
         <a href="${escapeHtml(site())}" target="_blank" style="text-decoration:none;">
-          <span style="font-family:${FONT};font-size:22px;font-weight:800;letter-spacing:-0.3px;color:#ffffff;">G&#8209;Tech</span>
+          <span style="font-family:${FONT};font-size:22px;font-weight:800;letter-spacing:-0.3px;color:#ffffff;">NeuroGibs Lab</span>
         </a>
         <div style="font-family:${FONT};font-size:11px;font-weight:600;letter-spacing:1.6px;text-transform:uppercase;color:${GOLD};padding-top:4px;">STEM Education &middot; Applied Research &middot; Technology Ventures</div>
       </td></tr>
       <tr><td style="background:#ffffff;padding:36px 32px 20px;border-left:1px solid #E8E2DE;border-right:1px solid #E8E2DE;">
         <h1 style="margin:0 0 20px;font-family:${FONT};font-size:24px;line-height:1.3;font-weight:700;color:${TEXT};">${escapeHtml(heading)}</h1>
         ${body}
-        ${para(`Best regards,<br>The <span style="white-space:nowrap;">G&#8209;Tech</span> Team`)}
+        ${para(`Best regards,<br>The NeuroGibs Lab Team`)}
       </td></tr>
       <tr><td style="background:#FAF7F5;border:1px solid #E8E2DE;border-top:0;border-radius:0 0 16px 16px;padding:20px 32px;">
         <p style="margin:0 0 8px;font-family:${FONT};font-size:13px;line-height:1.6;color:${MUTED};">${escapeHtml(reason)}</p>
-        <p style="margin:0;font-family:${FONT};font-size:13px;line-height:1.6;color:${MUTED};">Gibson Technologies (G&#8209;Tech) &middot; <a href="${escapeHtml(site())}" style="color:${BRAND};text-decoration:none;">${escapeHtml(siteLabel())}</a></p>
+        <p style="margin:0;font-family:${FONT};font-size:13px;line-height:1.6;color:${MUTED};">NeuroGibs Lab &middot; <a href="${escapeHtml(site())}" style="color:${BRAND};text-decoration:none;">${escapeHtml(siteLabel())}</a></p>
       </td></tr>
     </table>
   </td></tr>
@@ -95,7 +95,7 @@ function layout({ preheader, heading, body, reason }) {
 }
 
 // Plain-text alternative: lines are joined; null/empty entries are skipped.
-const plain = (...lines) => [...lines.filter((l) => l !== null && l !== undefined), '', 'Best regards,', 'The G-Tech Team', '', `Gibson Technologies (G-Tech) · ${site()}`].join('\n');
+const plain = (...lines) => [...lines.filter((l) => l !== null && l !== undefined), '', 'Best regards,', 'The NeuroGibs Lab Team', '', `NeuroGibs Lab · ${site()}`].join('\n');
 
 const greeting = (name) => (name ? `Hello ${escapeHtml(name)},` : 'Hello,');
 const greetingText = (name) => (name ? `Hello ${name},` : 'Hello,');
@@ -104,42 +104,42 @@ const money = (value) => Number(value).toFixed(2);
 // ── Messages ───────────────────────────────────────────────────────────────
 export function sendVerificationEmail(to, fullName, token) {
   const url = `${site()}/verify-email?token=${encodeURIComponent(token)}`;
-  return sendEmail(to, 'Verify your email address for G-Tech', layout({
-    preheader: 'Confirm your email address to finish setting up your G-Tech account.',
+  return sendEmail(to, 'Verify your email address for NeuroGibs Lab', layout({
+    preheader: 'Confirm your email address to finish setting up your NeuroGibs Lab account.',
     heading: 'Confirm your email address',
-    body: para(greeting(fullName)) + para('Thanks for creating a G-Tech account. Please confirm that this is your email address so we can keep your account secure.') + button('Verify email address', url),
-    reason: "You're receiving this because this address was used to create a G-Tech account. If that wasn't you, you can ignore this email.",
-  }), plain(greetingText(fullName), '', 'Thanks for creating a G-Tech account. Confirm your email address here:', url, '', "If you didn't create an account, you can ignore this email."));
+    body: para(greeting(fullName)) + para('Thanks for creating a NeuroGibs Lab account. Please confirm that this is your email address so we can keep your account secure.') + button('Verify email address', url),
+    reason: "You're receiving this because this address was used to create a NeuroGibs Lab account. If that wasn't you, you can ignore this email.",
+  }), plain(greetingText(fullName), '', 'Thanks for creating a NeuroGibs Lab account. Confirm your email address here:', url, '', "If you didn't create an account, you can ignore this email."));
 }
 
 export function sendWelcomeEmail(to, fullName) {
   const url = `${site()}/courses`;
-  return sendEmail(to, 'Welcome to G-Tech', layout({
-    preheader: 'Your G-Tech account is ready.',
+  return sendEmail(to, 'Welcome to NeuroGibs Lab', layout({
+    preheader: 'Your NeuroGibs Lab account is ready.',
     heading: `Welcome${fullName ? `, ${fullName}` : ''}!`,
     body: para('Your account is ready. You can now explore our courses, follow your progress, and get in touch about research collaborations or partnerships.') + button('Explore courses', url),
-    reason: "You're receiving this because you created a G-Tech account.",
-  }), plain(greetingText(fullName), '', 'Your G-Tech account is ready. Explore our courses:', url));
+    reason: "You're receiving this because you created a NeuroGibs Lab account.",
+  }), plain(greetingText(fullName), '', 'Your NeuroGibs Lab account is ready. Explore our courses:', url));
 }
 
 export function sendPasswordResetEmail(to, fullName, url) {
-  return sendEmail(to, 'Reset your G-Tech password', layout({
+  return sendEmail(to, 'Reset your NeuroGibs Lab password', layout({
     preheader: 'Use this link to choose a new password. It expires in one hour.',
     heading: 'Reset your password',
-    body: para(greeting(fullName)) + para('We received a request to reset the password for your G-Tech account. Click the button below to choose a new one.') + button('Reset password', url)
+    body: para(greeting(fullName)) + para('We received a request to reset the password for your NeuroGibs Lab account. Click the button below to choose a new one.') + button('Reset password', url)
       + para(`<span style="color:${MUTED};">This link expires in <strong>one hour</strong> and can only be used once. If you didn't request a password reset, you can safely ignore this email; your password won't change.</span>`),
-    reason: "You're receiving this because a password reset was requested for your G-Tech account.",
-  }), plain(greetingText(fullName), '', 'We received a request to reset your G-Tech password. Choose a new one here:', url, '', 'This link expires in one hour and can only be used once.', "If you didn't request this, ignore this email; your password won't change."));
+    reason: "You're receiving this because a password reset was requested for your NeuroGibs Lab account.",
+  }), plain(greetingText(fullName), '', 'We received a request to reset your NeuroGibs Lab password. Choose a new one here:', url, '', 'This link expires in one hour and can only be used once.', "If you didn't request this, ignore this email; your password won't change."));
 }
 
 export function sendTwoFactorCode(to, fullName, code) {
-  return sendEmail(to, `${code} is your G-Tech verification code`, layout({
+  return sendEmail(to, `${code} is your NeuroGibs Lab verification code`, layout({
     preheader: `Your verification code is ${code}. It expires in 10 minutes.`,
     heading: 'Your verification code',
     body: para(greeting(fullName)) + para('Enter this code to finish signing in:') + codeBox(code)
       + para(`<span style="color:${MUTED};">The code expires in <strong>10 minutes</strong>. If you didn't try to sign in, change your password, because someone may know it.</span>`),
-    reason: "You're receiving this because someone signed in to your G-Tech account with two-factor authentication enabled.",
-  }), plain(greetingText(fullName), '', `Your G-Tech verification code is: ${code}`, '', 'It expires in 10 minutes.', "If you didn't try to sign in, change your password."));
+    reason: "You're receiving this because someone signed in to your NeuroGibs Lab account with two-factor authentication enabled.",
+  }), plain(greetingText(fullName), '', `Your NeuroGibs Lab verification code is: ${code}`, '', 'It expires in 10 minutes.', "If you didn't try to sign in, change your password."));
 }
 
 export function sendCourseCompletion(to, fullName, courseTitle, certNumber, certUrl) {
@@ -148,7 +148,7 @@ export function sendCourseCompletion(to, fullName, courseTitle, certNumber, cert
     heading: 'Congratulations on completing your course!',
     body: para(greeting(fullName)) + para(`You've completed <strong>${escapeHtml(courseTitle)}</strong>. Well done!`)
       + para(`Your certificate number is <strong>${escapeHtml(certNumber)}</strong>.`) + button('View your certificate', certUrl),
-    reason: "You're receiving this because you completed a course on G-Tech.",
+    reason: "You're receiving this because you completed a course on NeuroGibs Lab.",
   }), plain(greetingText(fullName), '', `You've completed ${courseTitle}. Well done!`, `Certificate number: ${certNumber}`, 'View your certificate:', certUrl));
 }
 
@@ -170,7 +170,7 @@ export function sendOrderConfirmation(to, fullName, orderId, total, items) {
     preheader: `Thanks for your order. Total paid: $${money(total)}.`,
     heading: 'Thank you for your order',
     body: para(greeting(fullName)) + para(`We've received your payment for order <strong>${escapeHtml(orderId)}</strong>.`) + table + button('View your orders', `${site()}/store/orders`),
-    reason: "You're receiving this because you placed an order on G-Tech.",
+    reason: "You're receiving this because you placed an order on NeuroGibs Lab.",
   }), plain(greetingText(fullName), '', `We've received your payment for order ${orderId}.`, '', ...items.map((i) => `- ${i.name} x ${i.quantity}: $${money(i.total)}`), `Total: $${money(total)}`, '', `View your orders: ${site()}/store/orders`));
 }
 
@@ -181,7 +181,7 @@ export async function sendTicketNotification(ticket, message) {
     heading: "We've received your request",
     body: para(greeting(ticket.name)) + para(`Thanks for contacting us. Your ticket number is <strong>${escapeHtml(ticket.ticket_number)}</strong>, and our team will reply as soon as possible.`)
       + para('Your message:') + quote(message) + button('View your ticket', ticketsUrl),
-    reason: "You're receiving this because you submitted a support request to G-Tech.",
+    reason: "You're receiving this because you submitted a support request to NeuroGibs Lab.",
   }), plain(greetingText(ticket.name), '', `Thanks for contacting us. Your ticket number is ${ticket.ticket_number}.`, '', 'Your message:', message, '', `View your ticket: ${ticketsUrl}`));
   if (config.FIRST_SUPERADMIN_EMAIL) {
     await sendEmail(config.FIRST_SUPERADMIN_EMAIL, `[New Ticket] ${ticket.ticket_number}: ${ticket.subject}`, layout({

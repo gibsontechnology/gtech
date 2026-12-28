@@ -85,7 +85,7 @@ function readScoring(response, processing, identifiers, indexes, mode) {
       weights.set(key,numeric(attr(entry,'mapped-value')));
     }
     if (identifiers.some((key,index) => !close(weights.get(key) ?? defaultValue,indexes.includes(index) ? unit : -unit))) {
-      throw invalid('This partial-credit mapping differs from the scoring supported by G-Tech.');
+      throw invalid('This partial-credit mapping differs from the scoring this site supports.');
     }
     return { max_points:maximum,partial_credit:true };
   }

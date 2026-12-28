@@ -1,6 +1,6 @@
 # Deployment Guide — GCP VM + Neon + Docker
 
-Full instructions for deploying the Gibson Technologies platform on a Linux VM (GCP, DigitalOcean, AWS, etc.) using Docker Compose with PostgreSQL hosted on **Neon** (serverless managed Postgres) and HTTPS via Let's Encrypt.
+Full instructions for deploying the NeuroGibs Lab platform on a Linux VM (GCP, DigitalOcean, AWS, etc.) using Docker Compose with PostgreSQL hosted on **Neon** (serverless managed Postgres) and HTTPS via Let's Encrypt.
 
 ---
 

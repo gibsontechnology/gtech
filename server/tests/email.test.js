@@ -8,7 +8,7 @@ process.env.SMTP_HOST = 'smtp.example.com';
 process.env.SMTP_PORT = '465';
 process.env.SMTP_USER = 'admin@gibtechs.com';
 process.env.SMTP_PASSWORD = 'secret';
-process.env.SMTP_FROM = 'G-Tech <admin@gibtechs.com>';
+process.env.SMTP_FROM = 'NeuroGibs Lab <admin@gibtechs.com>';
 process.env.REDIS_URL = '';
 
 const mail = vi.hoisted(() => ({ sendMail: vi.fn(async () => ({})) }));
@@ -29,8 +29,8 @@ describe('branded emails', () => {
     const url = 'https://gibtechs.com/reset-password?token=abc123';
     await email.sendPasswordResetEmail('user@example.com', 'Ada Lovelace', url);
     const m = lastMail();
-    expect(m.from).toBe('G-Tech <admin@gibtechs.com>');
-    expect(m.subject).toBe('Reset your G-Tech password');
+    expect(m.from).toBe('NeuroGibs Lab <admin@gibtechs.com>');
+    expect(m.subject).toBe('Reset your NeuroGibs Lab password');
     expect(m.html).toContain('Hello Ada Lovelace,');
     expect(m.html.match(new RegExp(url.replace(/[?]/g, '\\?'), 'g')).length).toBeGreaterThanOrEqual(2); // button + fallback
     expect(m.html).toContain('one hour');
@@ -48,7 +48,7 @@ describe('branded emails', () => {
     await email.sendOrderConfirmation('u@example.com', 'Ada', 'ORD-1', 25, [{ name: 'Kit', quantity: 2, total: 25 }]);
     expect(lastMail().html).toContain('$25.00');
     await email.sendTwoFactorCode('u@example.com', 'Ada', '482913');
-    expect(lastMail().subject).toBe('482913 is your G-Tech verification code');
+    expect(lastMail().subject).toBe('482913 is your NeuroGibs Lab verification code');
     expect(lastMail().html).toContain('482913');
   });
 });
