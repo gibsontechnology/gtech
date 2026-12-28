@@ -12,6 +12,8 @@
   --brand-tint-50: #FDF5F6;
   --brand-tint-100: #FBEAEC;
   --gold: #D6A84F;        /* eyebrows/highlights on dark */
+  --ink: #12070B;         /* immersive dark sections */
+  --ink-2: #1C0B11;
   --text-primary: #14161A;
   --text-secondary: #5B616B;
   --surface: #FAF7F5;
@@ -104,6 +106,8 @@
   --color-brand-tint-50: var(--brand-tint-50);
   --color-brand-tint-100: var(--brand-tint-100);
   --color-gold: var(--gold);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
   --color-text-secondary: var(--text-secondary);
   --color-surface: var(--surface);
   --color-surface-border: var(--surface-border);

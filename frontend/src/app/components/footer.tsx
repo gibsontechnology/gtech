@@ -10,8 +10,8 @@ function XIcon({ className }: { className?: string }) {
   );
 }
 
-const linkClass = 'inline-flex min-h-8 items-center text-text-secondary hover:text-primary transition-colors';
-const socialClass = 'h-11 w-11 flex items-center justify-center rounded-lg text-text-secondary hover:text-primary hover:bg-brand-tint-50 transition-colors';
+const linkClass = 'relative inline-flex min-h-8 items-center text-white/60 hover:text-white transition-colors after:absolute after:left-0 after:bottom-1 after:h-px after:w-full after:origin-left after:scale-x-0 after:bg-gold after:transition-transform after:duration-300 hover:after:scale-x-100';
+const socialClass = 'h-11 w-11 flex items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-white/70 hover:text-ink hover:bg-gold hover:border-gold hover:-translate-y-0.5 transition-all duration-200';
 
 const columns: { title: string; links: { to: string; label: string }[] }[] = [
   {
@@ -42,18 +42,21 @@ const columns: { title: string; links: { to: string; label: string }[] }[] = [
 
 export function Footer() {
   return (
-    <footer className="border-t border-surface-border bg-surface">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14">
+    <footer className="relative isolate overflow-hidden bg-ink text-white">
+      <div aria-hidden className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-gold/70 to-transparent" />
+      <div aria-hidden className="aurora aurora-a -top-56 left-1/3 h-[28rem] w-[28rem] bg-brand-700 opacity-35 -z-10" />
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16">
         <div className="grid grid-cols-2 md:grid-cols-[1.4fr_1fr_1fr_1fr] gap-10">
           {/* Brand */}
           <div className="col-span-2 md:col-span-1 space-y-4">
             <Link to="/" className="inline-flex items-center gap-2.5" aria-label="NeuroGibs Lab home">
-              <span className="font-heading text-xl font-bold tracking-tight text-black whitespace-nowrap">NeuroGibs<span className="text-primary"> Lab</span></span>
+              <span aria-hidden className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-brand-600 to-brand-900 font-heading text-sm font-extrabold text-white ring-1 ring-white/15">NG</span>
+              <span className="font-heading text-xl font-bold tracking-tight text-white whitespace-nowrap">NeuroGibs<span className="text-gold"> Lab</span></span>
             </Link>
-            <p className="text-[15px] text-text-secondary leading-relaxed max-w-sm">
+            <p className="text-[15px] text-white/60 leading-relaxed max-w-sm">
               <span className="whitespace-nowrap">NeuroGibs Lab</span> connects STEM education, applied research, and technology entrepreneurship to develop skills and practical solutions for Liberia, Africa, and beyond.
             </p>
-            <div className="flex -ml-3">
+            <div className="flex gap-2 pt-1">
               <a href="https://linkedin.com/company/gibson-technologies" target="_blank" rel="noopener noreferrer" className={socialClass} aria-label="NeuroGibs Lab on LinkedIn">
                 <Linkedin className="w-5 h-5" aria-hidden />
               </a>
@@ -68,7 +71,7 @@ export function Footer() {
 
           {columns.map((column) => (
             <nav key={column.title} aria-label={column.title} className="space-y-3">
-              <h3 className="text-sm font-semibold uppercase tracking-[0.14em] text-black">{column.title}</h3>
+              <h3 className="text-sm font-semibold uppercase tracking-[0.14em] text-gold">{column.title}</h3>
               <ul className="space-y-1 text-[15px]">
                 {column.links.map((link) => (
                   <li key={link.to}><Link to={link.to} className={linkClass}>{link.label}</Link></li>
@@ -79,9 +82,14 @@ export function Footer() {
         </div>
 
         {/* Extra bottom padding keeps the floating chat button off the copyright line */}
-        <div className="mt-12 py-8 pb-24 sm:pb-8 sm:pr-20 border-t border-surface-border text-sm text-text-secondary">
+        <div className="mt-14 py-8 pb-24 sm:pb-8 sm:pr-20 border-t border-white/10 text-sm text-white/50 flex flex-col sm:flex-row gap-2 sm:items-center sm:justify-between">
           <p>&copy; {new Date().getFullYear()} NeuroGibs Lab. All rights reserved.</p>
+          <p>Liberia · Africa · Beyond</p>
         </div>
+        {/* Oversized faded wordmark */}
+        <p aria-hidden className="pointer-events-none select-none -mb-[0.22em] text-center font-heading font-extrabold leading-none tracking-[-0.05em] text-[clamp(4rem,17vw,15rem)] bg-gradient-to-b from-white/[0.09] to-transparent bg-clip-text text-transparent">
+          NeuroGibs
+        </p>
       </div>
     </footer>
   );

@@ -1,0 +1,120 @@
+/* Modern visual effects shared across the site. Every animation here is neutralised by the
+   prefers-reduced-motion rule in theme.css, and decorative layers never take pointer events. */
+
+@property --angle { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+
+@layer components {
+html { scroll-behavior: smooth; }
+::selection { background: rgba(139, 21, 34, 0.18); color: inherit; }
+
+/* Slim, branded scrollbars (Chromium/Safari + Firefox) */
+* { scrollbar-width: thin; scrollbar-color: rgba(139, 21, 34, 0.35) transparent; }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-thumb { background: rgba(139, 21, 34, 0.3); border-radius: 999px; border: 3px solid transparent; background-clip: content-box; }
+*::-webkit-scrollbar-thumb:hover { background-color: rgba(139, 21, 34, 0.5); }
+
+/* Animated maroon → gold gradient text */
+.text-gradient {
+  background-image: linear-gradient(100deg, #F4D58D 0%, #D6A84F 25%, #E8677A 55%, #D6A84F 80%, #F4D58D 100%);
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: gradient-pan 8s ease-in-out infinite alternate;
+}
+.text-gradient-brand {
+  background-image: linear-gradient(100deg, #5E0B15 0%, #A31B2B 45%, #C98A2E 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: gradient-pan 10s ease-in-out infinite alternate;
+}
+@keyframes gradient-pan { from { background-position: 0% 50%; } to { background-position: 100% 50%; } }
+
+/* Faint engineering grid, faded out toward the edges */
+.bg-grid {
+  background-image:
+    linear-gradient(to right, rgba(20, 22, 26, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(20, 22, 26, 0.05) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 30%, transparent 75%);
+}
+.bg-grid-dark {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 75% 70% at 50% 40%, #000 25%, transparent 80%);
+}
+
+/* Soft drifting colour fields */
+.aurora { position: absolute; border-radius: 999px; filter: blur(80px); opacity: 0.55; will-change: transform; }
+.aurora-a { animation: aurora-drift-a 22s ease-in-out infinite alternate; }
+.aurora-b { animation: aurora-drift-b 26s ease-in-out infinite alternate; }
+@keyframes aurora-drift-a { from { transform: translate3d(-6%, -4%, 0) scale(1); } to { transform: translate3d(8%, 6%, 0) scale(1.15); } }
+@keyframes aurora-drift-b { from { transform: translate3d(6%, 4%, 0) scale(1.1); } to { transform: translate3d(-8%, -6%, 0) scale(0.95); } }
+
+/* Cursor-following glow for cards. Components set --mx/--my on pointer move. */
+.spotlight { position: relative; isolation: isolate; }
+.spotlight::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(214, 168, 79, 0.16), rgba(139, 21, 34, 0.08) 40%, transparent 70%);
+}
+.spotlight:hover::before { opacity: 1; }
+
+/* Light sweep across primary buttons */
+.btn-shine { position: relative; overflow: hidden; isolation: isolate; }
+.btn-shine::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.28) 50%, transparent 70%);
+  transform: translateX(-120%);
+  transition: transform 0.7s ease;
+}
+.btn-shine:hover::after { transform: translateX(120%); }
+
+/* Rotating gradient border (used on the closing call to action) */
+.border-glow {
+  position: relative;
+  isolation: isolate;
+}
+.border-glow::before {
+  content: '';
+  position: absolute;
+  inset: -1.5px;
+  border-radius: inherit;
+  z-index: -1;
+  pointer-events: none;
+  background: conic-gradient(from var(--angle), rgba(214, 168, 79, 0) 0deg, rgba(214, 168, 79, 0.9) 60deg, rgba(232, 103, 122, 0.8) 120deg, rgba(214, 168, 79, 0) 200deg);
+  animation: spin-angle 6s linear infinite;
+}
+@keyframes spin-angle { to { --angle: 360deg; } }
+
+/* Infinite text/logo marquee */
+.marquee { display: flex; width: max-content; animation: scroll-logos 40s linear infinite; }
+.marquee:hover { animation-play-state: paused; }
+
+.animate-float { animation: float-y 7s ease-in-out infinite; }
+@keyframes float-y { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+
+/* Heartbeat line in the health section */
+.ecg-path { stroke-dasharray: 1200; stroke-dashoffset: 1200; animation: ecg-draw 4.5s ease-in-out infinite; }
+@keyframes ecg-draw { 0% { stroke-dashoffset: 1200; } 55% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -1200; } }
+
+.pulse-dot { animation: pulse-dot 2s ease-out infinite; }
+@keyframes pulse-dot { 0% { box-shadow: 0 0 0 0 rgba(214, 168, 79, 0.6); } 100% { box-shadow: 0 0 0 10px rgba(214, 168, 79, 0); } }
+
+.scroll-cue { animation: scroll-cue 1.8s ease-in-out infinite; }
+@keyframes scroll-cue { 0% { transform: translateY(0); opacity: 1; } 70% { transform: translateY(10px); opacity: 0; } 100% { transform: translateY(0); opacity: 0; } }
+}

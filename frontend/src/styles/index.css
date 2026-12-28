@@ -1,6 +1,7 @@
 @import './fonts.css';
 @import './tailwind.css';
 @import './theme.css';
+@import './effects.css';
 
 @keyframes scroll-logos {
   0% { transform: translateX(0); }
