@@ -148,6 +148,7 @@ export const router = createBrowserRouter([
       { path: 'portfolio/project/:id', Component: ProjectDetail },
       // Organizational projects (company-wide, contributed by any team member)
       { path: 'projects', Component: Projects },
+      { path: 'projects/lab/:id', Component: ProjectDetail },
       { path: 'projects/:id', Component: ProjectOrgDetail },
       // Blog
       { path: 'blog', Component: Blog },

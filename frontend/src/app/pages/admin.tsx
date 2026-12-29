@@ -2597,7 +2597,7 @@ export function Admin() {
     { id: 'dashboard' as Tab, label: 'Dashboard', icon: LayoutDashboard, perms: [] as string[] },
     { id: 'users' as Tab, label: 'Users', icon: Users, perms: [] as string[] },
     { id: 'support' as Tab, label: 'Support', icon: LifeBuoy, perms: ['manage_tickets'] },
-    { id: 'projects' as Tab, label: 'Projects', icon: FolderKanban, perms: ['manage_portfolio'] },
+    { id: 'projects' as Tab, label: 'Lab Projects', icon: FolderKanban, perms: ['manage_portfolio'] },
     { id: 'products' as Tab, label: 'Products', icon: ShoppingBag, perms: ['manage_ecommerce'] },
     { id: 'orders' as Tab, label: 'Orders', icon: ClipboardList, perms: ['manage_ecommerce'] },
     { id: 'courses' as Tab, label: 'Courses', icon: GraduationCap, perms: ['manage_courses', 'manage_own_courses'] },
@@ -3439,7 +3439,7 @@ export function Admin() {
 
             {activeTab === 'projects' && (
               <SectionTable
-                title="Projects"
+                title="Lab Projects"
                 addLabel="Add Project"
                 onAdd={handleCreateProject}
                 columns={['Title', 'Category', 'Tags']}

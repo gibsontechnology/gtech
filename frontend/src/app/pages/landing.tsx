@@ -10,7 +10,7 @@ import { GlassCard, trackSpotlight } from '../components/glass-card';
 import { NeuralCanvas } from '../components/neural-canvas';
 import { Reveal, SectionHeading } from '../components/reveal';
 import { StarRating } from '../components/star-rating';
-import { ProjectCard, type OrganizationalProject } from './projects';
+import { ProjectCard, loadLabProjects, type LabProject } from './projects';
 import type { Course } from '../store/courseStore';
 import { api } from '../utils/api';
 
@@ -568,14 +568,14 @@ export function Landing() {
   const [partners, setPartners] = useState<PartnerItem[]>([]);
   const [businesses, setBusinesses] = useState<BusinessItem[]>([]);
   const [testimonials, setTestimonials] = useState<TestimonialItem[]>([]);
-  const [projects, setProjects] = useState<OrganizationalProject[]>([]);
+  const [projects, setProjects] = useState<LabProject[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
 
   useEffect(() => {
     api.get<PartnerItem[]>('/partners').then(setPartners).catch(() => {});
     api.get<BusinessItem[]>('/partners/businesses').then(setBusinesses).catch(() => {});
     api.get<TestimonialItem[]>('/portfolio/testimonials').then(setTestimonials).catch(() => {});
-    api.get<OrganizationalProject[]>('/team/projects/organizational').then(setProjects).catch(() => {});
+    loadLabProjects().then(setProjects).catch(() => {});
     api.get<Course[]>('/courses/?limit=3').then((c) => setCourses(c.slice(0, 3))).catch(() => {});
   }, []);
 
@@ -593,10 +593,10 @@ export function Landing() {
       {projects.length > 0 && (
         <section className="py-20 px-4 sm:px-6 lg:px-8">
           <div className="max-w-7xl mx-auto">
-            <div className="mb-12"><SectionHeading align="center" eyebrow="Organization" title="Our Projects" /></div>
+            <div className="mb-12"><SectionHeading align="center" eyebrow="Lab projects" title="What we're building" /></div>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-12">
               {projects.slice(0, 6).map((project, index) => (
-                <ProjectCard key={project.id} project={project} index={index} />
+                <ProjectCard key={project.key} project={project} index={index} />
               ))}
             </div>
             <div className="text-center">

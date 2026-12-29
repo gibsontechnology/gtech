@@ -42,3 +42,23 @@ it('opens the clicked project at its own URL and loads that project by ID', asyn
   expect(screen.getByText('Second overview')).toBeInTheDocument();
   expect(api.get).toHaveBeenCalledWith('/team/projects/two');
 });
+
+it('lists projects added in Admin → Projects as lab projects, with no separate portfolio list', async () => {
+  vi.stubGlobal('IntersectionObserver', class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+  const lab = { id: 'lab1', title: 'AI for Liberian Languages', description: 'Dataset building', category: 'Research', tags: ['NLP'], github_url: null, live_url: null, image_url: null, featured: false, order_index: 0 };
+  const other = { ...lab, id: 'lab2', title: 'Second lab project' };
+  vi.mocked(api.get).mockClear().mockImplementation(async (path) => {
+    if (path === '/team/projects/organizational') return [];
+    if (path === '/portfolio/projects') return [lab, other];
+    throw new Error('Unexpected path');
+  });
+  render(<MemoryRouter><Projects /></MemoryRouter>);
+  const link = await screen.findByRole('link', { name: 'View project: AI for Liberian Languages' });
+  expect(link).toHaveAttribute('href', '/projects/lab/lab1');
+  expect(screen.getByRole('link', { name: 'View project: Second lab project' })).toHaveAttribute('href', '/projects/lab/lab2');
+  expect(screen.queryByText(/portfolio projects/i)).not.toBeInTheDocument();
+});
