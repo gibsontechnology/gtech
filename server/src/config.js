@@ -17,7 +17,7 @@ const schema = z.object({
   DATABASE_URL: z.string().url().refine((value) => /^postgres(ql)?:/.test(value), 'DATABASE_URL must be PostgreSQL'),
   DATABASE_URL_SYNC: optional,
   REDIS_URL: optional,
-  LOCAL_MEDIA_ROOT: z.string().default('media'),
+  LOCAL_MEDIA_ROOT: z.string().default(''),
   STRIPE_SECRET_KEY: optional,
   STRIPE_WEBHOOK_SECRET: optional,
   STRIPE_PUBLISHABLE_KEY: optional,

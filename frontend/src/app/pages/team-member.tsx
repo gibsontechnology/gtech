@@ -4,6 +4,7 @@ import { motion } from 'motion/react';
 import { Linkedin, Twitter, Github, Globe, ArrowLeft, Briefcase, GraduationCap, FolderKanban, ExternalLink, Award, Cpu } from 'lucide-react';
 import { Timeline, type TimelineEntry } from '../components/timeline';
 import { api } from '../utils/api';
+import { PersonAvatar } from '../components/person-avatar';
 
 type Experience = {
   id: string;
@@ -110,17 +111,7 @@ export function TeamMember() {
 
           <div className="flex flex-col sm:flex-row gap-8 items-start">
             <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.4 }}>
-              {member.photo_url ? (
-                <img
-                  src={member.photo_url}
-                  alt={member.full_name}
-                  className="w-36 h-36 rounded-full object-cover border-4 border-white shadow-xl flex-shrink-0"
-                />
-              ) : (
-                <div className="w-36 h-36 rounded-full bg-primary/10 flex items-center justify-center border-4 border-white shadow-xl flex-shrink-0">
-                  <span className="text-5xl font-bold text-primary">{member.full_name[0]}</span>
-                </div>
-              )}
+              <PersonAvatar name={member.full_name} src={member.photo_url} className="w-36 h-36 rounded-full border-4 border-white shadow-xl flex-shrink-0" textClassName="text-5xl" />
             </motion.div>
 
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: 0.1 }} className="flex-1">

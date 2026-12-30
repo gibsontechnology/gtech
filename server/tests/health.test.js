@@ -30,9 +30,19 @@ describe('health', () => {
     expect(response.body).toEqual({ detail: 'Not Found' });
   });
 
-  it('reports readiness only when the database and latest migration are available', async () => {
-    vi.mocked(prisma.$queryRawUnsafe).mockResolvedValueOnce([{ '?column?': 1 }]).mockResolvedValueOnce([{ exists: 1 }]);
+  it('reports readiness only when every migration file has been applied', async () => {
+    const { readdirSync } = await import('node:fs');
+    const names = readdirSync(new URL('../migrations', import.meta.url)).filter((n) => /^\d+.*\.sql$/.test(n));
+    vi.mocked(prisma.$queryRawUnsafe).mockResolvedValueOnce([{ '?column?': 1 }]).mockResolvedValueOnce(names.map((name) => ({ name })));
     const response=await request(app()).get('/health/ready').expect(200);
     expect(response.body).toMatchObject({status:'ready',database:true,migrations:true});
+  });
+
+  it('is not ready while migrations are pending, and says how many', async () => {
+    const { readdirSync } = await import('node:fs');
+    const names = readdirSync(new URL('../migrations', import.meta.url)).filter((n) => /^\d+.*\.sql$/.test(n)).sort();
+    vi.mocked(prisma.$queryRawUnsafe).mockResolvedValueOnce([{ '?column?': 1 }]).mockResolvedValueOnce(names.slice(0, -2).map((name) => ({ name })));
+    const response=await request(app()).get('/health/ready').expect(503);
+    expect(response.body).toEqual({status:'not_ready',database:true,migrations:false,pending_migrations:2});
   });
 });

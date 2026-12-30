@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { motion } from 'motion/react';
 import { Linkedin, Twitter, Github, Globe } from 'lucide-react';
 import { api } from '../utils/api';
+import { PersonAvatar } from '../components/person-avatar';
 
 type TeamMember = {
   id: string;
@@ -29,17 +30,7 @@ function toCard(m: TeamMember, i: number) {
     >
       <div className="flex flex-col items-center text-center p-8 rounded-2xl bg-white/70 backdrop-blur border border-black/5 shadow-sm hover:shadow-md transition-shadow h-full">
         <div className="mb-5">
-          {m.photo_url ? (
-            <img
-              src={m.photo_url}
-              alt={m.full_name}
-              className="w-32 h-32 rounded-full object-cover border-4 border-white shadow-lg"
-            />
-          ) : (
-            <div className="w-32 h-32 rounded-full bg-primary/10 flex items-center justify-center border-4 border-white shadow-lg">
-              <span className="text-4xl font-bold text-primary">{m.full_name[0]}</span>
-            </div>
-          )}
+          <PersonAvatar name={m.full_name} src={m.photo_url} className="w-32 h-32 rounded-full border-4 border-white shadow-lg" textClassName="text-4xl" />
         </div>
 
         <h3 className="text-xl font-bold mb-1">{m.full_name}</h3>
