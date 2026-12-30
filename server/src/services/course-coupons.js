@@ -37,7 +37,7 @@ export async function failCouponClaim(paymentIntentId){await prisma.$executeRawU
 
 export async function completeComplimentaryCoursePurchase({couponId,userId,courseId,discount}){
   return prisma.$transaction(async(tx)=>{
-    await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))',`${userId}:${courseId}`);
+    await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))::text',`${userId}:${courseId}`);
     const [existing]=await tx.$queryRawUnsafe('SELECT subscription_only,status FROM enrollments WHERE user_id=$1::uuid AND course_id=$2::uuid FOR UPDATE',userId,courseId);
     if(existing&&(!existing.subscription_only||existing.status==='dropped'))throw new HttpError(409,'Already enrolled');
     const paymentIntentId=`complimentary:${randomUUID()}`;
@@ -69,7 +69,7 @@ export async function confirmCoursePayment(intent,{userId,courseId,currency=conf
       console.error(`[payments] course payment ${intent.id} does not match its record (received ${received} ${intent.currency}, expected ${expected} ${currency}); access not granted`);
       return{status:'mismatch'};
     }
-    await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))',`${user}:${course}`);
+    await tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))::text',`${user}:${course}`);
     const alreadyPaid=payment.status==='paid';
     if(!alreadyPaid){
       await tx.$executeRawUnsafe("UPDATE course_payments SET status='paid' WHERE id=$1::uuid",String(payment.id));

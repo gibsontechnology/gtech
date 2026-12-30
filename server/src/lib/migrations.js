@@ -67,7 +67,7 @@ export const MIGRATION_TRANSACTION_OPTIONS={maxWait:60_000,timeout:300_000};
 
 async function applyMigration(name,sql){
     await prisma.$transaction(async(tx)=>{
-      await tx.$queryRawUnsafe("SELECT pg_advisory_xact_lock(hashtext('gtech_sql_migrations'))");
+      await tx.$queryRawUnsafe("SELECT pg_advisory_xact_lock(hashtext('gtech_sql_migrations'))::text");
       const exists=await tx.$queryRawUnsafe('SELECT 1 FROM schema_migrations WHERE name=$1',name);
       if(exists.length)return;
       for(const statement of sqlStatements(sql))await tx.$executeRawUnsafe(statement);
