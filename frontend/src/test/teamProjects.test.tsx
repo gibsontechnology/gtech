@@ -62,3 +62,13 @@ it('lists projects added in Admin → Projects as lab projects, with no separate
   expect(screen.getByRole('link', { name: 'View project: Second lab project' })).toHaveAttribute('href', '/projects/lab/lab2');
   expect(screen.queryByText(/portfolio projects/i)).not.toBeInTheDocument();
 });
+
+it('opens a lab project whose record has no pitch fields without crashing', async () => {
+  const { ProjectDetail } = await import('../app/pages/project-detail');
+  vi.mocked(api.get).mockClear().mockResolvedValue({ id: 'lab1', title: 'AI for Liberian Languages', description: 'Dataset building', category: 'Research', tags: ['NLP'], featured: true });
+  render(<MemoryRouter initialEntries={['/projects/lab/lab1']}><Routes>
+    <Route path="/projects/lab/:id" element={<ProjectDetail />} />
+  </Routes></MemoryRouter>);
+  expect(await screen.findByRole('heading', { level: 1, name: 'AI for Liberian Languages' })).toBeInTheDocument();
+  expect(api.get).toHaveBeenCalledWith('/portfolio/projects/lab1');
+});

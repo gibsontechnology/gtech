@@ -1,4 +1,4 @@
-import { createBrowserRouter, Navigate, Link, useLocation } from 'react-router';
+import { createBrowserRouter, isRouteErrorResponse, Navigate, Link, useLocation, useRouteError } from 'react-router';
 import { lazy, Suspense } from 'react';
 import { Layout } from './components/layout';
 import { Landing } from './pages/landing';
@@ -84,6 +84,24 @@ function NotFound() {
   );
 }
 
+/** Shown instead of a blank crash screen if a page throws while rendering. */
+function RouteError() {
+  const error = useRouteError();
+  if (isRouteErrorResponse(error) && error.status === 404) return <NotFound />;
+  if (error) console.error(error);
+  return (
+    <div className="min-h-screen px-4 flex flex-col items-center justify-center text-center">
+      <p className="text-sm font-semibold uppercase tracking-[0.18em] text-primary mb-4">NeuroGibs Lab</p>
+      <h1 className="text-3xl font-bold mb-3">Something went wrong</h1>
+      <p className="text-black/55 mb-8 max-w-md">This page hit an unexpected problem. Try again, or head back home while we look into it.</p>
+      <div className="flex gap-3">
+        <button type="button" onClick={() => window.location.reload()} className="rounded-full border border-black/15 px-6 py-2.5 text-sm hover:border-primary hover:text-primary transition-colors">Try again</button>
+        <a href="/" className="rounded-full bg-primary px-6 py-2.5 text-sm text-white hover:bg-primary-hover transition-colors">Back to Home</a>
+      </div>
+    </div>
+  );
+}
+
 function RequireCourseStaff({ children }: { children: React.ReactNode }) {
   const allowed = useAuthStore((state) => state.hasPermission('manage_courses', 'manage_own_courses'));
   return <RequireAuth>{allowed ? children : <Navigate to="/" replace />}</RequireAuth>;
@@ -92,6 +110,7 @@ function RequireCourseStaff({ children }: { children: React.ReactNode }) {
 export const router = createBrowserRouter([
   {
     path: '/',
+    ErrorBoundary: RouteError,
     Component: Layout,
     children: [
       { index: true, Component: Landing },
@@ -178,10 +197,12 @@ export const router = createBrowserRouter([
   // Course player is full-screen (no navbar/footer) — auth required
   {
     path: '/courses/:courseId/learn',
+    ErrorBoundary: RouteError,
     element: <RequireAuth><Deferred><CoursePlayer /></Deferred></RequireAuth>,
   },
   {
     path: '/courses/:courseId/learn/:lessonId',
+    ErrorBoundary: RouteError,
     element: <RequireAuth><Deferred><CoursePlayer /></Deferred></RequireAuth>,
   },
 ]);

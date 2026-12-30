@@ -61,7 +61,17 @@ export function ProjectDetail() {
     setNotFound(false);
     setProject(null);
     api.get<ProjectDetail>(`/portfolio/projects/${id}`)
-      .then((data) => { if (active) setProject(data); })
+      .then((data) => {
+        if (!active) return;
+        // Older records may lack the pitch fields; never let that crash the page.
+        setProject({
+          ...data,
+          tags: data.tags ?? [],
+          collaborators: Array.isArray(data.collaborators) ? data.collaborators : [],
+          gallery_urls: data.gallery_urls ?? [],
+          status: data.status || 'in_progress',
+        });
+      })
       .catch(() => { if (active) setNotFound(true); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
